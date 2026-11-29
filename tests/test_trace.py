@@ -1,0 +1,477 @@
+import copy
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from render import render, validate
+from trace import check_audit, reconcile
+
+
+class WorkflowReportTest(unittest.TestCase):
+    def setUp(self):
+        example = (ROOT / "references" / "format.md").read_text(encoding="utf-8")
+        source = re.search(r"^    \{\n(.*?)^    \}", example, re.S | re.M)[0]
+        self.model = json.loads(source)
+        self.inventory = {"starts": [{"id": "review", "action": "신청 검토", "mode": "manual"}]}
+        self.audit = {
+            "discovered": [],
+            "checks": [{"id": "record", "result": "검토 결과 저장", "starts": ["review"]}],
+            "records": [{"id": "review", "state": "traced", "flows": ["review"], "finding": "검토 결과 저장"}],
+        }
+
+    def test_startup_cannot_be_added_to_manual_flow(self):
+        reconcile(self.inventory, self.audit, self.model)
+        self.model["flows"][0]["activation"].append("startup")
+        with self.assertRaisesRegex(ValueError, "activation must match"):
+            reconcile(self.inventory, self.audit, self.model)
+
+    def publish(self, review_status=None, stale=False, require_adoption=False, *, case_review=None,
+                require_case_review=False):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = [root / name for name in ("inventory.json", "audit.json", "model.json", "report.html")]
+            for path, value in zip(paths, (self.inventory, self.audit, self.model)):
+                path.write_text(json.dumps(value), encoding="utf-8")
+            review_args = []
+            if review_status is not None or case_review is not None:
+                review_path = root / "review.json"
+                review_path.write_text(json.dumps({
+                    "model_sha256": sha256(paths[2].read_bytes()).hexdigest(),
+                    "checks": ([{"id": "outcome", "finding": "private verification note", "status": review_status}]
+                               if review_status is not None else []),
+                    **(case_review or {}),
+                }), encoding="utf-8")
+                if stale:
+                    paths[2].write_text(json.dumps(self.model, indent=2), encoding="utf-8")
+                review_args = ["--review", str(review_path)]
+            if require_adoption:
+                review_args.append("--require-adoption")
+            if require_case_review:
+                review_args.append("--require-case-review")
+            result = subprocess.run(
+                [sys.executable, "-X", "utf8", str(ROOT / "scripts" / "trace.py"), "publish", *map(str, paths), *review_args],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            return result, paths[-1].read_text(encoding="utf-8") if paths[-1].exists() else ""
+
+    def test_reviewed_report_does_not_include_private_findings(self):
+        result, html = self.publish(review_status="covered")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(html)
+        self.assertNotIn("private verification note", html)
+
+    def test_report_with_a_pending_correction_cannot_be_published(self):
+        result, html = self.publish(review_status="needs-change")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Review needs correction: outcome", result.stderr)
+        self.assertEqual(html, "")
+
+    def test_review_of_an_earlier_draft_cannot_publish_changed_model(self):
+        result, html = self.publish(review_status="covered", stale=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Review does not match this model", result.stderr)
+        self.assertEqual(html, "")
+
+    def test_case_review_requires_a_receipt_and_covers_appendix_cases(self):
+        self.model["scenarios"].append({
+            "id": "returned", "title": "반려 확인", "steps": ["반려 내용을 확인한다."],
+            "routes": ["review.returned"], "appendix_only": True,
+        })
+        main = {"id": "leave-approval", "result": "장부에 승인 내역 반영", "adoption": "신청서 필요", "status": "covered"}
+        appendix = {"id": "returned", "result": "반려 사유 표시", "adoption": "권한 범위 확인 필요", "status": "covered"}
+        self.model["scenarios"][1]["adoption"] = {
+            "source": {"status": "not-applicable"},
+            "conditions": [{"status": "unverified", "text": "권한 범위"}],
+        }
+        receipt = {
+            "overview": [main["id"]],
+            "handoff": {"case": None, "finding": "사례 표에서 결과를 확인할 수 있음"},
+            "cases": [main, appendix],
+        }
+        for data, error in (
+            (None, "Case review requires --review"),
+            ({}, "review: missing"),
+            ({**receipt, "cases": [main]}, "Case review coverage mismatch"),
+            ({**receipt, "overview": [main["id"], appendix["id"]]}, "Reviewed overview does not match"),
+            ({**receipt, "handoff": {"case": main["id"], "finding": "승인과 반영을 그림"}},
+             "Reviewed handoff does not match"),
+            ({**receipt, "cases": [main, {**appendix, "status": "needs-change"}]},
+             "Review needs correction: returned"),
+        ):
+            with self.subTest(error=error):
+                result, html = self.publish(case_review=data, require_case_review=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+                self.assertEqual(html, "")
+
+        result, html = self.publish(case_review=receipt, require_case_review=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("권한 범위 <small>확인 필요</small>", html)
+        self.assertNotIn("장부에 승인 내역 반영", html)
+
+    def test_audit_accounts_for_every_start_before_model_exists(self):
+        check_audit(self.inventory, self.audit, require_mode=True)
+        self.inventory["starts"].append({"id": "export", "action": "내역 저장", "mode": "manual"})
+        with self.assertRaisesRegex(ValueError, "Unprocessed starts: .*export"):
+            check_audit(self.inventory, self.audit, require_mode=True)
+
+    def test_appendix_case_and_its_adoption_facts_are_included_for_comparison(self):
+        self.model["scenarios"][0]["adoption"] = {"source": {"status": "not-applicable"}, "conditions": []}
+        case = {
+            "id": "decline", "title": "휴가 신청 반려", "appendix_only": True,
+            "steps": ["관리자가 반려 사유를 남긴다."], "routes": ["review.returned"],
+            "adoption": {
+                "source": {"status": "implemented", "text": "접수한 휴가 신청"},
+                "conditions": [{"status": "unverified", "text": "부서별 승인자 지정 범위"}],
+            },
+        }
+        self.model["scenarios"].append(case)
+        result, page = self.publish(require_adoption=True, review_status="covered")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        visible, appendix = page[page.index("<body>"):page.index("</main>")].split("AI용 상세 내용")
+        self.assertNotIn(case["title"], visible)
+        self.assertIn(case["title"], appendix)
+        self.assertIn("신청자가 반려 사유를 확인할 수 있다.", appendix)
+        self.assertIn("접수한 휴가 신청", appendix)
+        self.assertIn("부서별 승인자 지정 범위 <small>확인 필요</small>", appendix)
+        model = json.loads(re.search(r'<script id="workflow-model" type="application/json">(.*?)</script>', page)[1])
+        self.assertEqual(model["scenarios"][1], case)
+
+    def test_strict_publication_requires_adoption_and_a_visible_principal_case(self):
+        result, page = self.publish(require_adoption=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing adoption facts for leave-approval", result.stderr)
+        self.assertEqual(page, "")
+
+        scenario = self.model["scenarios"][0]
+        scenario["adoption"] = {"source": {"status": "unverified"}, "conditions": []}
+        with self.assertRaisesRegex(ValueError, r"adoption\.source"):
+            validate(self.model)
+
+        scenario["adoption"]["source"]["text"] = "신청을 가져오는 경로 확인 필요"
+        scenario["appendix_only"] = True
+        with self.assertRaisesRegex(ValueError, "first case must appear in the overview"):
+            validate(self.model)
+
+    def test_published_report_shows_outcomes_and_keeps_scenario_steps_in_appendix(self):
+        self.model["use_case_basis"] = "접수된 휴가 신청"
+        result, page = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = page[page.index("<body>"):page.index("</main>")]
+        visible, appendix = report.split('<details class="report-appendix">', 1)
+        self.assertIn('class="use-case-map has-basis"', visible)
+        self.assertNotIn('class="use-case-paths"', visible)
+        outcome = "승인된 휴가가 근태 장부에 남는다."
+        expected = [self.model["summary"], "주요 활용 사례", "접수된 휴가 신청", outcome, "시스템 구성"]
+        cursor = 0
+        for item in expected:
+            cursor = visible.index(item, cursor) + len(item)
+        self.assertEqual(visible.count(outcome), 1)
+        self.assertNotIn("반려하면", visible)
+        self.assertNotIn("처리 과정", visible)
+        self.assertNotIn('class="work-handoff"', visible)
+        first = self.model["scenarios"][0]
+        section = re.search(r'<section id="scenario.leave-approval">(.*?)</section>', appendix, re.S)
+        self.assertIsNotNone(section)
+        self.assertTrue(section[1].startswith(f'<h3>{first["title"]}</h3>'))
+        for step in first["steps"]:
+            self.assertNotIn(step, visible)
+            self.assertIn(f'<li>{step}</li>', section[1])
+        self.assertIn("AI용 상세 내용<small>사례별 조건과 세부 단계</small>", appendix)
+        self.assertNotIn('href="#', report)
+        self.assertEqual(report.count("<details"), 1)
+        self.assertTrue(appendix.endswith("</details>"))
+
+    def test_role_diagram_shows_a_short_handoff_in_order(self):
+        self.model["work_handoff"] = {
+            "title": "승인 확인과 근태 등록",
+            "stages": [
+                {"actor": "관리자", "action": "신청 승인", "kind": "person"},
+                {"actor": "근태 시스템", "action": "승인된 기간 등록", "kind": "tool"},
+            ],
+        }
+        result, page = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        section = re.search(r'<section class="work-handoff".*?</section>', page, re.S)[0]
+        self.assertIn('class="stages handoff-linear"', section)
+        self.assertIn('class="component role-person"><b>관리자</b>', section)
+        self.assertIn('class="component role-tool"><b>근태 시스템</b>', section)
+        self.assertLess(section.index("신청 승인"), section.index("승인된 기간 등록"))
+        self.assertLess(page.index(section), page.index("시스템 구성"))
+
+        self.model["work_handoff"]["stages"][0]["kind"] = "unknown"
+        result, page = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(".kind: expected person or tool", result.stderr)
+        self.assertEqual(page, "")
+
+    def test_role_diagram_arranges_real_branches_and_parallel_actions(self):
+        parallel = {"parallel": [
+            {"actor": "검토자", "action": "증빙 확인"},
+            {"actor": "근태 시스템", "action": "잔여 일수 계산"},
+        ]}
+        approved = {"when": "승인하면", "steps": [{"actor": "근태 시스템", "action": "기간 등록"}]}
+        returned = {"when": "보완이 필요하면", "steps": [{"actor": "신청자", "action": "증빙 다시 제출"}]}
+        self.model["work_handoff"] = {"title": "휴가 신청의 검토와 처리", "stages": [
+            {"actor": "신청자", "action": "휴가 신청 제출"},
+            parallel,
+            {"branches": [approved, returned]},
+        ]}
+        result, page = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        section = re.search(r'<section class="work-handoff".*?</section>', page, re.S)[0]
+        self.assertIn('class="handoff-vertical"', section)
+        self.assertIn('class="handoff-parallel"', section)
+        self.assertIn('class="handoff-branches"', section)
+        self.assertRegex(section, "승인하면.*기간 등록.*보완이 필요하면.*증빙 다시 제출")
+
+        returned["when"] = approved["when"]
+        result, page = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("repeated condition", result.stderr)
+        self.assertEqual(page, "")
+
+    def test_independent_cases_each_show_an_input_action_and_result(self):
+        self.model["scenarios"].append({
+            "id": "decline", "title": "휴가 신청 반려", "input": "반려 사유와 접수된 신청",
+            "steps": ["관리자가 반려 사유를 작성한다."], "routes": ["review.returned"],
+        })
+        self.model["flows"][0]["routes"][1]["status"] = "documented"
+        result, page = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        diagram = re.search(r'<table class="use-case-paths">(.+?)</table>', page, re.S)
+        self.assertIsNotNone(diagram)
+        rows = re.findall(r"<tr>(.*?)</tr>", diagram[1], re.S)
+        self.assertEqual(re.findall(r'<th scope="col">(.*?)</th>', rows[0]), ["입력", "하는 일", "결과"])
+        self.assertEqual(re.findall(r"<td>(.*?)</td>", rows[1]), [
+            "휴가 기간과 신청 사유", "<strong>휴가 승인과 근태 반영</strong>", "<p>승인된 휴가가 근태 장부에 남는다.</p>",
+        ])
+        self.assertEqual(re.findall(r"<td>(.*?)</td>", rows[2]), [
+            "반려 사유와 접수된 신청", "<strong>휴가 신청 반려</strong>",
+            "<p>신청자가 반려 사유를 확인할 수 있다. <small>문서에 기재</small></p>",
+        ])
+
+    def test_scenario_input_override_requires_nonempty_text(self):
+        self.model["scenarios"][0]["input"] = " "
+        result, page = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(".input: expected nonempty text", result.stderr)
+        self.assertEqual(page, "")
+
+    def test_alternative_result_shows_conditions_in_either_use_case_diagram(self):
+        self.model["scenarios"][0]["alternative_result"] = "review.returned"
+        self.model["flows"][0]["routes"][1]["status"] = "documented"
+        for basis in (None, "접수된 휴가 신청"):
+            with self.subTest(basis=basis):
+                if basis:
+                    self.model["use_case_basis"] = basis
+                result, page = self.publish()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                overview = page[page.index("<body>"):page.index("시스템 구성")]
+                self.assertIn('<span class="result-condition">승인하면</span>승인된 휴가가 근태 장부에 남는다.', overview)
+                self.assertIn('<span class="result-condition">반려하면</span>신청자가 반려 사유를 확인할 수 있다. '
+                              '<small>문서에 기재</small>', overview)
+
+        self.model["flows"][0]["routes"][0]["status"] = "documented"
+        result, page = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        overview = page[page.index("<body>"):page.index("시스템 구성")]
+        self.assertEqual(overview.count("문서에 기재"), 1)
+
+    def test_alternative_result_requires_a_distinct_route_from_the_final_flow(self):
+        scenario = self.model["scenarios"][0]
+        other_flow = copy.deepcopy(self.model["flows"][0])
+        other_flow["id"] = "other-review"
+        self.model["flows"].append(other_flow)
+        self.model["groups"][0]["flows"].append("other-review")
+        for alternate, error in (("review.approved", "select a different result"),
+                                 ("other-review.returned", "select a different result"),
+                                 ("unknown.done", ".alternative_result: expected")):
+            with self.subTest(alternate=alternate):
+                scenario["alternative_result"] = alternate
+                result, page = self.publish()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+                self.assertEqual(page, "")
+
+    def test_preparation_is_in_the_appendix_and_requires_a_confirmed_route(self):
+        scenario = self.model["scenarios"][0]
+        scenario["preparation"] = {
+            "routes": ["requests.imported"],
+            "handoff": "가져온 신청 내역을 검토 화면에서 읽는다.",
+        }
+        self.model["flows"].append({
+            "id": "requests", "title": "휴가 신청 가져오기", "trigger": "신청 내역을 수신할 때",
+            "activation": ["event"], "input": "휴가 신청 내역", "steps": [],
+            "routes": [{"id": "imported", "when": "신청을 받으면", "steps": [],
+                        "outcome": "신청을 검토 대기 목록에 저장한다.", "status": "implemented"}],
+        })
+        self.model["groups"][0]["flows"].append("requests")
+        self.inventory["starts"].append({"id": "receive", "action": "신청 수신", "mode": "event"})
+        self.audit["checks"].append({"id": "enqueue", "result": "검토 대기 목록 저장", "starts": ["receive"]})
+        self.audit["records"].append({
+            "id": "receive", "state": "traced", "flows": ["requests"], "finding": "검토 대기 목록 저장",
+        })
+        result, page = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        handoff = scenario["preparation"]["handoff"]
+        body, appendix = page[page.index("<body>"):page.index("</main>")].split("AI용 상세 내용")
+        self.assertNotIn(handoff, body)
+        self.assertIn("<h4>자료 준비</h4>", appendix)
+        self.assertIn("휴가 신청 가져오기", appendix)
+        self.assertIn(handoff, appendix)
+
+        preparation_route = self.model["flows"][-1]["routes"][0]
+        preparation_route["status"] = "unverified"
+        result, page = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("expected a separate, confirmed route", result.stderr)
+        self.assertEqual(page, "")
+
+    def test_variants_of_the_same_final_route_share_one_use_case(self):
+        scenario = self.model["scenarios"][0]
+        self.model["scenarios"].append({**scenario, "id": "second", "title": "다른 휴가 승인"})
+        result, page = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("final route already used", result.stderr)
+        self.assertEqual(page, "")
+
+    def test_outbound_result_retains_its_status_when_completion_is_unverified(self):
+        route = self.model["flows"][0]["routes"][0]
+        route["outcome"] = "운영체제에 원본 문서 열기를 요청한다."
+        route["unverified_completion"] = "외부 앱에서 원본 문서가 실제로 열리는지"
+        result, page = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        notice = '<small class="unverified-completion">확인 필요 · ' + route["unverified_completion"] + '</small>'
+        visible, appendix = page[page.index("<body>"):page.index("</main>")].split("AI용 상세 내용")
+        self.assertIn(route["outcome"] + notice, visible)
+        self.assertIn(route["outcome"] + notice, appendix)
+        payload = re.search(r'<script id="workflow-model" type="application/json">(.*?)</script>', page)[1]
+        self.assertEqual(json.loads(payload)["flows"][0]["routes"][0], route)
+
+        route["status"] = "unverified"
+        with self.assertRaisesRegex(ValueError, "requires a traced or documented result"):
+            validate(self.model)
+
+    def test_unconfirmed_handoff_ends_the_representative_scenario(self):
+        handoff = self.model["flows"][0]["routes"][0]
+        handoff.update(status="unverified", outcome="승인 내역을 외부 근태 시스템에 전송한다.")
+        result, page = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        visible = page[page.index("<body>"):page.index("시스템 구성")]
+        self.assertIn(handoff["outcome"], visible)
+        self.assertIn("이후 동작 미확인", visible)
+
+        self.model["scenarios"][0]["routes"].append("review.returned")
+        result, page = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unconfirmed route", result.stderr)
+        self.assertEqual(page, "")
+
+    def test_route_addresses_are_allowed_but_source_locations_in_steps_are_rejected(self):
+        self.model["flows"][0]["routes"][0]["id"] = "go"
+        self.model["scenarios"][0]["routes"] = ["review.go"]
+        result, page = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('id="flow.review.route.go"', page)
+
+        self.model["scenarios"][0]["steps"] = ["관리자가 process.go에서 신청을 연다."]
+        result, page = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Public text contains", result.stderr)
+        self.assertEqual(page, "")
+
+    def test_published_scenarios_can_span_groups_and_show_distinct_results(self):
+        self.model["flows"].append({
+            "id": "ledger", "title": "근태 장부 반영", "trigger": "승인 내역을 받았을 때",
+            "activation": ["internal"], "input": "승인 내역", "steps": [],
+            "routes": [{"id": "posted", "when": "장부 반영을 마치면", "steps": [],
+                        "outcome": "직원이 근태 장부에서 잔여 일수를 확인한다.", "status": "implemented"}],
+        })
+        self.model["groups"].append({
+            "id": "attendance", "title": "근태 처리", "summary": "승인 내역을 근태 장부에 반영한다.",
+            "flows": ["ledger"],
+        })
+        self.model["scenarios"][0]["routes"].append("ledger.posted")
+        self.model["scenarios"].append({
+            "id": "return", "title": "반려 사유 안내", "steps": ["관리자가 반려 사유를 등록한다."],
+            "routes": ["review.returned"],
+        })
+        self.inventory["starts"].append({"id": "reflect", "action": "근태 반영", "mode": "internal"})
+        self.audit["checks"][0]["starts"].append("reflect")
+        self.audit["records"].append({
+            "id": "reflect", "state": "traced", "flows": ["ledger"], "finding": "근태 장부 반영",
+        })
+        result, page = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        visible = page[page.index("<body>"):page.index("시스템 구성")]
+        self.assertNotIn("관리자가 반려 사유를 등록한다.", visible)
+        self.assertIn("관리자가 반려 사유를 등록한다.", page[page.index("AI용 상세 내용"):])
+        self.assertIn("직원이 근태 장부에서 잔여 일수를 확인한다.", visible)
+        self.assertIn("반려 사유 안내", visible)
+        self.assertIn("신청자가 반려 사유를 확인할 수 있다.", visible)
+
+    def test_group_highlight_must_point_to_a_route_in_that_group(self):
+        self.model["groups"][0]["highlights"] = ["review.missing"]
+        with self.assertRaisesRegex(ValueError, "highlights"):
+            validate(self.model)
+
+    def test_internal_database_label_uses_category(self):
+        database = self.model["architecture"]["components"][1]
+        database["technology"] = "SQLite 데이터베이스"
+        with self.assertRaisesRegex(ValueError, "database category"):
+            validate(self.model)
+
+    def test_grouped_report_has_readable_routes_and_machine_data(self):
+        page = render(self.model)
+        body, appendix = page[page.index("<body>"):page.index("</main>")].split("AI용 상세 내용")
+        self.assertIn('<b class="technology">관계형 DB</b>', body)
+        self.assertNotIn("SQLite", body)
+        self.assertIn('<h3>현재 구현</h3>', appendix)
+        self.assertIn("SQLite", appendix)
+        self.assertIn('<h3>휴가 처리</h3>', appendix)
+        self.assertIn('id="flow.review.route.returned"', appendix)
+        self.assertIn("반려하면", appendix)
+        model_block = re.search(r'<script id="workflow-model" type="application/json">(.*?)</script>', page)[1]
+        self.assertEqual(json.loads(model_block), self.model)
+
+    def test_version_2_remains_publishable(self):
+        legacy = copy.deepcopy(self.model)
+        legacy["version"] = 2
+        del legacy["groups"]
+        del legacy["scenarios"]
+        for key in ("activation", "constraints"):
+            del legacy["flows"][0][key]
+        for node in legacy["architecture"]["components"]:
+            node.pop("technology", None)
+            node.pop("implementation", None)
+        del self.inventory["starts"][0]["mode"]
+        reconcile(self.inventory, self.audit, legacy)
+        self.assertIn('class="flow" id="flow.review"', render(legacy))
+
+    def test_version_3_remains_publishable(self):
+        self.model["version"] = 3
+        del self.model["scenarios"]
+        result, page = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('id="flow.review.route.returned"', page)
+
+    def test_version_4_remains_publishable(self):
+        self.model["version"] = 4
+        result, page = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('id="scenario.leave-approval"', page)
+        self.assertIn('href="#flow.review.route.approved"', page)
+        self.assertIn('href="#flow.review.route.returned"', page)
+
+
+if __name__ == "__main__":
+    unittest.main()

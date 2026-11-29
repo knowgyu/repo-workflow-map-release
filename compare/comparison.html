@@ -1,0 +1,826 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">
+<title>과제 관계 지도</title>
+<style id="report-font"></style>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #000;
+  --muted: #474747;
+  --surface: #fff;
+  --wash: #f1f1f1;
+  --line: #d4d4d4;
+  --accent: #1b1b1b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface); color: var(--ink); font: 1rem/1.56 Pretendard, "Malgun Gothic", system-ui, sans-serif; word-break: keep-all; overflow-wrap: anywhere; }
+main { width: min(76rem, calc(100% - 4rem)); margin: auto; padding: 2.4rem 0 4rem; }
+h1, h2, h3, p, ol, dl, dd { margin: 0; }
+h1 { font-size: 2.8rem; line-height: 1.2; letter-spacing: -.035em; }
+h2 { font-size: 1.58rem; letter-spacing: -.025em; }
+h3 { font-size: 1.14rem; }
+header { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 1rem 2rem; padding-bottom: 1.35rem; border-bottom: 2px solid var(--ink); }
+header p { max-width: 70ch; color: var(--muted); margin-top: .5rem; }
+.report-library { min-width: 17rem; }
+.report-library label { display: grid; gap: .25rem; font-size: .91rem; }
+.report-library input { max-width: 22rem; }
+section { margin-top: 1.5rem; }
+.controls { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem 1rem; margin: .65rem 0; }
+.controls label { display: grid; gap: .3rem; }
+.controls label span { font-size: .88rem; color: var(--muted); }
+select, button, input { color: inherit; font: inherit; }
+select, button, input::file-selector-button { background: var(--surface); border: 1px solid var(--line); border-radius: .35rem; padding: .42rem .7rem; }
+select { min-width: 16rem; }
+button, input::file-selector-button, summary { cursor: pointer; }
+button:hover, input::file-selector-button:hover { background: var(--wash); border-color: var(--muted); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+button[aria-pressed="true"] { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+#import-status, .secondary { color: var(--muted); font-size: .93rem; }
+#dataset-label:empty { display: none; }
+#dataset-label { font-weight: 650; margin-top: .35rem; }
+.overview-counts { display: flex; flex-wrap: wrap; margin: .65rem 0 1.35rem; border-top: 2px solid var(--ink); border-bottom: 1px solid var(--line); }
+.overview-counts div { padding: .55rem 1.1rem .55rem 0; margin-right: 1.1rem; }
+.overview-counts dt { margin: 0; color: var(--muted); font-size: .9rem; }
+.overview-counts dd { font-size: 1.42rem; font-weight: 670; font-variant-numeric: tabular-nums; }
+.table-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .42rem; margin: .7rem 0; }
+#table-filters { margin: 0; }
+.table-toolbar button { font-size: .91rem; }
+.table-toolbar button:disabled { opacity: .55; cursor: default; }
+.table-toolbar p { margin-left: auto; }
+.table-frame { max-height: 52vh; overflow: auto; scrollbar-gutter: stable; }
+#initiative-table { margin: 0; }
+#initiative-table col:nth-child(1) { width: 18%; }
+#initiative-table col:nth-child(2) { width: 34%; }
+#initiative-table col:nth-child(3) { width: 22%; }
+#initiative-table thead th { position: sticky; top: 0; z-index: 1; background: var(--wash); width: auto; }
+#initiative-table thead { border: 0; }
+#initiative-table tbody th, #initiative-table tbody td { vertical-align: top; }
+#initiative-table tbody p + p { margin-top: .22rem; }
+#initiative-table details { padding: 0; margin: 0; border: 0; }
+#initiative-table details ul { margin: .34rem 0 0; padding-left: 1.15rem; }
+#initiative-table details li + li { margin-top: .25rem; }
+#initiative-table tbody details summary { font-weight: 600; }
+#initiative-table .more-cases { margin-top: .33rem; }
+#group-details .overview-columns { margin-top: .75rem; }
+.case-total { display: block; font-size: .87rem; color: var(--muted); font-weight: 400; }
+.overview-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem 2.25rem; }
+.overview-panel { min-width: 0; padding-top: .72rem; border-top: 1px solid var(--line); }
+.overview-panel p, .overview-panel ul { margin: .38rem 0 0; }
+.overview-panel ul { padding-left: 1.2rem; }
+.overview-panel details { margin: .5rem 0 0; padding-top: .5rem; }
+.overview-panel details ul { margin-bottom: .55rem; }
+.group-name { display: block; font-weight: 660; }
+.group-members { color: var(--muted); font-size: .91rem; }
+.group-row { margin-top: .55rem; }
+.coverage-note { font-size: .92rem; color: var(--muted); }
+#pair-detail > summary { font-size: 1.1rem; }
+table { width: 100%; border-collapse: collapse; margin-top: .55rem; table-layout: fixed; }
+th, td { padding: .51rem .65rem; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--line); }
+thead { border-top: 2px solid var(--accent); }
+th:first-child { width: 26%; }
+th:last-child { width: 7.2rem; }
+tbody th { font-weight: 650; }
+tbody tr.selected { background: var(--wash); }
+.relationship { color: var(--muted); margin-top: .4rem; }
+.edge { font-weight: 650; margin-top: .25rem; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; margin-top: .8rem; border: 1px solid var(--line); }
+.case { min-width: 0; padding: .95rem 1rem 1.1rem; }
+.case + .case { border-left: 1px solid var(--line); }
+.case-title { margin: .58rem 0 .38rem; }
+.case h3 + p { margin-top: .15rem; }
+.steps { list-style: none; padding: 0; }
+.steps li { padding: .42rem .6rem .42rem 1.45rem; border-bottom: 1px solid var(--line); position: relative; }
+.steps li::before { content: ""; width: .45rem; height: .45rem; border: 1px solid var(--muted); position: absolute; left: .48rem; top: .94rem; }
+.steps li.shared { font-weight: 620; }
+.steps li.shared::before { border-width: 2px; }
+.step-label { display: block; font-size: .78rem; color: var(--muted); }
+.steps li.result { background: var(--wash); font-weight: 620; }
+.steps li.result::before { background: var(--accent); }
+dl { margin-top: .5rem; }
+dt { font-weight: 650; margin-top: .56rem; }
+details { padding-top: .85rem; margin-top: 1.15rem; border-top: 1px solid var(--line); }
+summary { font-weight: 650; width: fit-content; }
+.evidence { padding: .72rem 0; border-bottom: 1px solid var(--line); }
+.evidence p { margin-top: .2rem; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>과제 관계 지도</h1>
+      <p>과제마다 어떤 결과를 내는지 훑고, 같은 결과를 내거나 입력을 공유하는 과제를 찾아봅니다.</p>
+      <p id="dataset-label"></p>
+    </div>
+    <div class="report-library">
+      <label><span>공유 보고서 추가</span><input id="import" type="file" accept=".html,.htm" multiple></label>
+      <p id="import-status" role="status">공유 보고서 HTML을 선택하세요.</p>
+    </div>
+  </header>
+  <section id="overview" aria-labelledby="overview-title" hidden>
+    <h2 id="overview-title">전체 과제</h2>
+    <dl id="overview-counts" class="overview-counts"></dl>
+    <div class="table-toolbar">
+      <div id="table-filters" class="table-toolbar" role="group" aria-label="과제 표 보기"></div>
+      <p id="table-status" class="secondary" role="status"></p>
+    </div>
+    <div class="table-frame" role="region" aria-label="전체 과제 비교 표" tabindex="0">
+      <table id="initiative-table" aria-label="과제별 결과와 관계">
+        <colgroup><col><col><col><col></colgroup>
+        <thead><tr><th scope="col">과제</th><th scope="col">주요 결과</th><th scope="col">입력과 공통 처리</th><th scope="col">다른 과제와의 관계</th></tr></thead>
+        <tbody id="initiative-rows"></tbody>
+      </table>
+    </div>
+    <details id="group-details">
+      <summary>관계별로 묶어 보기</summary>
+      <div class="overview-columns">
+        <div class="overview-panel"><h3>포함·대체 후보</h3><div id="coverage-groups"></div></div>
+        <div class="overview-panel"><h3>같은 결과가 있는 과제</h3><div id="result-groups"></div></div>
+        <div class="overview-panel"><h3>공통 입력 시스템과 처리 단계</h3><div id="ingredient-groups"></div></div>
+        <div class="overview-panel"><h3>보고서에 기록된 자료 연결</h3><div id="connection-groups"></div></div>
+      </div>
+    </details>
+    <details id="method"><summary>집계 기준</summary>
+      <p>결과 그룹은 같은 활용 사례와 확인된 최종 결과를 함께 대조합니다. 한 과제가 상대 보고서에 나온 결과를 모두 다루면 포함 후보로 표시합니다. 도입 가능성은 자료 형식, 권한, 실행 조건을 확인한 뒤 판단합니다.</p>
+      <p>공통 입력 시스템이나 처리 단계는 결과 집계에 들어가지 않습니다. 현재 결과 대조는 활용 사례·입력·결과의 표기가 일치하거나, 문서 본문 검색처럼 정해 둔 표현에 해당할 때 집계합니다. 표현 차이와 보고서 누락은 집계에 영향을 줄 수 있습니다.</p>
+    </details>
+  </section>
+  <details id="pair-detail" hidden>
+    <summary>두 과제 자세히 보기</summary>
+    <div class="controls"><label><span>기준 과제</span><select id="baseline"></select></label></div>
+  <section id="portfolio" aria-labelledby="portfolio-title" hidden>
+    <h2 id="portfolio-title">검토할 과제</h2>
+    <table>
+      <thead><tr><th scope="col">과제</th><th scope="col">비교할 이유</th><th scope="col">과정도</th></tr></thead>
+      <tbody id="candidates"></tbody>
+    </table>
+  </section>
+  <section id="comparison" aria-labelledby="comparison-title" hidden>
+    <h2 id="comparison-title"></h2>
+    <div id="relationship"></div>
+    <div class="pair" id="process-pair"></div>
+    <details id="evidence"><summary>비교 근거</summary><div></div></details>
+  </section>
+  </details>
+</main>
+<script id="comparison-reports" type="application/json">[]</script>
+<script>
+const reportComparison = (() => {
+  const indexPattern = /색인|인덱스/i;
+  const searchPattern = /검색어|검색(?:을|해|하여|한다| 후)|(?:텍스트|근거)를 찾|색인에서 조회/i;
+  const interfacePattern = /\b(?:api|cli|provider|adapter|json|http)\b|읽기 전용|로컬 호출/i;
+  const receivesPattern = /가져오|가져왔|호출|조회 요청|결과를 읽/i;
+  const externalCallerPattern = /\b(?:api|cli|provider|http)\b|외부 (?:자동화|호출)|내보내기/i;
+  const sourceRole = /입력|원천|(?:원본|자료|결과|데이터|기록|메일|이력|문서).{0,20}(?:제공|읽기|수집)|질문 이벤트|수집 대상/;
+  const isText = value => typeof value === "string" && value.trim().length > 0;
+  const steps = value => Array.isArray(value) && value.every(step => isText(step?.text));
+
+  function validateModel(model) {
+    const topLevelValid = model?.version === 5 && isText(model.project) && isText(model.summary) &&
+      Array.isArray(model.flows) && model.flows.length && Array.isArray(model.scenarios) && model.scenarios.length;
+    if (!topLevelValid) throw new Error("형식 5 공유 보고서가 필요합니다.");
+    const routes = new Set();
+    for (const flow of model.flows) {
+      if (!isText(flow?.id) || !isText(flow.title) || !isText(flow.input) || !isText(flow.trigger) ||
+          !steps(flow.steps) || !Array.isArray(flow.routes) || !flow.routes.length ||
+          (flow.detail !== undefined && !isText(flow.detail)) ||
+          (flow.constraints !== undefined && (!Array.isArray(flow.constraints) || !flow.constraints.every(isText)))) {
+        throw new Error("처리 과정의 필수 항목이 빠졌습니다.");
+      }
+      for (const route of flow.routes) {
+        const address = flow.id + "." + route?.id;
+        if (!isText(route?.id) || !isText(route.when) || !steps(route.steps) || !isText(route.outcome) ||
+            !["implemented", "documented", "unverified"].includes(route.status) || routes.has(address) ||
+            (route.unverified_completion !== undefined &&
+              (!isText(route.unverified_completion) || route.status === "unverified"))) {
+          throw new Error("보고서 결과 항목을 읽을 수 없습니다.");
+        }
+        routes.add(address);
+      }
+    }
+    for (const scenario of model.scenarios) {
+      if (!isText(scenario?.title) || !Array.isArray(scenario.steps) || !scenario.steps.every(isText) ||
+          !Array.isArray(scenario.routes) || !scenario.routes.length || !scenario.routes.every(route => routes.has(route)) ||
+          (scenario.preparation !== undefined && !isText(scenario.preparation?.handoff))) {
+        throw new Error("활용 사례와 결과를 연결할 수 없습니다.");
+      }
+    }
+    return model;
+  }
+
+  function readReport(html) {
+    const payload = html.match(/<script id="workflow-model" type="application\/json">([\s\S]*?)<\/script>/i);
+    if (!payload) throw new Error("공유 보고서 데이터를 찾을 수 없습니다.");
+    let model;
+    try { model = JSON.parse(payload[1]); }
+    catch { throw new Error("공유 보고서 데이터를 읽을 수 없습니다."); }
+    return validateModel(model);
+  }
+
+  function prepare(model) {
+    const byRoute = new Map();
+    for (const flow of model.flows) {
+      for (const route of flow.routes) byRoute.set(flow.id + "." + route.id, { flow, route });
+    }
+    const main = model.scenarios[0];
+    const first = byRoute.get(main.routes[0]);
+    const last = byRoute.get(main.routes.at(-1));
+    const available = [...byRoute.values()].filter(e => e.route.status === "implemented");
+    const text = ({ flow, route }) =>
+      [flow.title, flow.trigger, flow.input, ...flow.steps.map(s => s.text), route.when,
+        ...route.steps.map(s => s.text), route.outcome, flow.detail, ...(flow.constraints ?? [])].join(" ");
+    const actions = ({ flow, route }) => [flow.input, ...flow.steps.map(s => s.text), ...route.steps.map(s => s.text)].join(" ");
+    const search = [last, ...available].find(e => e.route.status === "implemented" && searchPattern.test(actions(e)));
+    const indexing = available.find(e => indexPattern.test(flowTitleAndActions(e)) &&
+      /갱신|(?:색인|인덱스)(?:을|에|을 만들| 생성)|색인해|색인한다|저장/.test(text(e)));
+    const cases = model.scenarios.map(scenario => {
+      const { route, flow } = byRoute.get(scenario.routes.at(-1));
+      const input = byRoute.get(scenario.routes[0]).flow.input;
+      return { title: scenario.title, input, outcome: route.outcome, status: route.status,
+        unverifiedCompletion: route.unverified_completion,
+        conditions: [route.when, ...(flow.constraints ?? [])],
+        key: resultKey(scenario.title, input, route) };
+    });
+    const sources = (Array.isArray(model.architecture?.components) ? model.architecture.components : [])
+      .filter(node => node?.external === true && isText(node.name) && isText(node.role) && sourceRole.test(node.role));
+    return {
+      model, available, text, cases, sources,
+      search: search && indexing ? { search, indexing } : null,
+      principal: { title: main.title, input: first.flow.input, steps: main.steps, outcome: last.route.outcome,
+        status: last.route.status, unverifiedCompletion: last.route.unverified_completion,
+        preparation: main.preparation?.handoff,
+        flows: new Set(main.routes.map(ref => byRoute.get(ref).flow)),
+        constraints: [...new Set(main.routes.flatMap(ref => byRoute.get(ref).flow.constraints ?? []))] },
+    };
+  }
+
+  function normalize(value) {
+    return value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  }
+
+  function resultKey(title, input, route) {
+    if (route.status !== "implemented") return null;
+    const outcome = route.outcome;
+    if (route.unverified_completion) return "outbound|" + [title, input, outcome].map(normalize).join("|");
+    if (/문서/.test(title) && /검색|찾기/.test(title) && /본문|텍스트|파일명/.test(title + input) &&
+        /문서/.test(outcome) && /일치 (?:위치|구간|문단)|검색어가 (?:있는|나온) 위치/.test(outcome)) {
+      return "document-passage-search";
+    }
+    if (normalize(title).length < 8 || normalize(outcome).length < 18) return null;
+    // Unknown result types require explicit agreement on purpose, input and result.
+    return [title, input, outcome].map(normalize).join("|");
+  }
+
+  function namedCounts(entries) {
+    const names = new Map();
+    for (const { report } of entries) {
+      const name = report.model.project.toLowerCase();
+      names.set(name, (names.get(name) ?? 0) + 1);
+    }
+    return names;
+  }
+
+  function summarize(entries) {
+    const resultGroups = new Map();
+    const sourceGroups = new Map();
+    const alignments = new Map();
+    const search = [];
+    const connections = [];
+    const coverage = [];
+    const partial = [];
+    const names = namedCounts(entries);
+    function addMember(groups, key, label, entry, evidence) {
+      if (!groups.has(key)) groups.set(key, { label, members: new Map() });
+      const group = groups.get(key);
+      if (!group.members.has(entry)) group.members.set(entry, evidence);
+    }
+    for (const entry of entries) {
+      const { cases, sources } = entry.report;
+      const byResult = new Map();
+      for (const item of cases) {
+        if (!item.key || byResult.has(item.key)) continue;
+        byResult.set(item.key, item);
+        const label = item.key === "document-passage-search" ? "본문에서 문서를 찾아 일치 위치 표시" : item.title;
+        addMember(resultGroups, item.key, label, entry, item);
+      }
+      alignments.set(entry, byResult);
+      for (const source of sources) addMember(sourceGroups, normalize(source.name), source.name, entry, source.role);
+      if (entry.report.search) search.push(entry);
+    }
+    for (let i = 0; i < entries.length; i++) {
+      const left = entries[i];
+      for (const right of entries.slice(i + 1)) {
+        const leftCases = alignments.get(left);
+        const rightCases = alignments.get(right);
+        const common = [...leftCases.entries()].flatMap(([key, item]) =>
+          rightCases.has(key) ? [[item, rightCases.get(key)]] : []);
+        if (common.length) {
+          const allLeft = common.length === left.report.cases.length;
+          const allRight = common.length === right.report.cases.length;
+          (allLeft || allRight ? coverage : partial).push({ left, right, common, allLeft, allRight });
+        }
+        for (const link of linkEvidenceBothWays(left.report, right.report, names)) {
+          connections.push({ ...link, from: link.provider === left.report ? left : right,
+            to: link.consumer === left.report ? left : right });
+        }
+      }
+    }
+    const sharedByTwo = groups => [...groups.values()].filter(group => group.members.size > 1)
+      .sort((a, b) => b.members.size - a.members.size || a.label.localeCompare(b.label, "ko"));
+    return { outcomes: sharedByTwo(resultGroups), sources: sharedByTwo(sourceGroups), coverage, partial, search, connections };
+  }
+
+  function flowTitleAndActions({ flow, route }) {
+    return [flow.title, ...flow.steps.map(s => s.text), ...route.steps.map(s => s.text)].join(" ");
+  }
+
+  function linkEvidence(consumer, provider) {
+    const name = provider.model.project.toLowerCase();
+    if (name.length < 3) return undefined;
+    const named = value => {
+      const parts = value.toLowerCase().split(name);
+      return parts.slice(0, -1).some((part, index) =>
+        !/[a-z0-9_-]$/.test(part) && !/^[a-z0-9_-]/.test(parts[index + 1]));
+    };
+    return consumer.available.find(e => named(e.flow.title) && receivesPattern.test(e.flow.title) &&
+      interfacePattern.test(consumer.text(e)));
+  }
+
+  function providedInterface(report, outcomePattern) {
+    return report.available.find(({ flow, route }) => externalCallerPattern.test(flow.title + " " + flow.trigger) &&
+      outcomePattern.test(route.outcome));
+  }
+
+  function linkEvidenceBothWays(a, b, names) {
+    const links = [];
+    for (const [consumer, provider] of [[a, b], [b, a]]) {
+      if (names.get(provider.model.project.toLowerCase()) !== 1) continue;
+      const evidence = linkEvidence(consumer, provider);
+      if (!evidence) continue;
+      const readsSearch = /검색/.test(evidence.flow.title);
+      const offered = providedInterface(provider, readsSearch ? /(?:검색|조회) 결과/ : /업무|저장 상태/);
+      links.push({ consumer, provider, evidence, offered });
+    }
+    return links;
+  }
+
+  function pair(a, b, names) {
+    const links = linkEvidenceBothWays(a, b, names);
+    if (links.length) {
+      return { rank: 0, label: "보고서에 연결 기록",
+        description: links.map(link => link.evidence.flow.title).join(" / "), links };
+    }
+    if (a.search && b.search) {
+      const relatedFlow = b.search.search.flow;
+      const description = relatedFlow.title + (b.principal.flows.has(relatedFlow) ? " · 주요 사례에 포함" : " · 별도 기능");
+      return { rank: 1, label: "색인·검색 과정이 비슷함", description, search: [a.search, b.search] };
+    }
+    return { rank: 2, label: "직접 검토", description: "보고서에서 공통 검색 과정이나 자료 연결을 확인하지 못했습니다." };
+  }
+
+  function portfolio(baseline, entries) {
+    const names = namedCounts(entries);
+    return entries.filter(entry => entry !== baseline)
+      .map(entry => ({ entry, ...pair(baseline.report, entry.report, names) }))
+      .sort((a, b) => a.rank - b.rank || a.entry.report.model.project.localeCompare(b.entry.report.model.project, "ko"));
+  }
+
+  return { validateModel, readReport, prepare, summarize, portfolio, providedInterface };
+})();
+</script>
+<script>
+const byId = id => document.getElementById(id);
+const textNode = (tag, value, className) => {
+  const element = document.createElement(tag);
+  if (value) element.textContent = value;
+  if (className) element.className = className;
+  return element;
+};
+const entries = [];
+const signatures = new Set();
+const selector = byId("baseline");
+const candidateRows = byId("candidates");
+const processPair = byId("process-pair");
+const comparison = byId("comparison");
+const evidencePanel = byId("evidence");
+const comparisonEvidence = evidencePanel.querySelector("div");
+const importStatus = byId("import-status");
+const statusText = { implemented: "소스에서 구현 확인", documented: "문서에 기재", unverified: "이후 동작 미확인" };
+const indexedLookup = /(?:색인|인덱스).{0,60}(?:조회|검색|찾)/;
+let selected;
+let tableFilter = "all";
+
+function addReport(model, file) {
+  const key = JSON.stringify(model);
+  if (signatures.has(key)) return false;
+  const report = reportComparison.prepare(model);
+  signatures.add(key);
+  entries.push({ file, report });
+  return true;
+}
+
+function entryName(entry) {
+  const title = entry.report.model.project;
+  const duplicates = entries.filter(row => row.report.model.project.toLowerCase() === title.toLowerCase());
+  return duplicates.length > 1 ? title + " (" + entry.file + ", " + (duplicates.indexOf(entry) + 1) + ")" : title;
+}
+
+function detailList(items) {
+  const list = textNode("dl");
+  for (const [label, text] of items) list.append(textNode("dt", label), textNode("dd", text));
+  return list;
+}
+
+function expandable(heading, note) {
+  const block = textNode("details");
+  block.append(textNode("summary", heading));
+  if (note) block.append(textNode("p", note, "coverage-note"));
+  return block;
+}
+
+function groupRow(heading, members) {
+  const row = textNode("p", "", "group-row");
+  row.append(textNode("strong", heading, "group-name"), textNode("span", members, "group-members"));
+  return row;
+}
+
+function renderCoverage(relation) {
+  const { left, right, common, allLeft, allRight } = relation;
+  const leftName = entryName(left);
+  const rightName = entryName(right);
+  const contains = allLeft || allRight;
+  const counts = leftName + " " + common.length + "/" + left.report.cases.length + "개 · " +
+    rightName + " " + common.length + "/" + right.report.cases.length + "개";
+  const smaller = allLeft ? leftName : rightName;
+  const larger = allLeft ? rightName : leftName;
+  const note = contains && !(allLeft && allRight) ?
+    smaller + "의 보고서 결과가 " + larger + "에 모두 있습니다. " + counts : counts;
+  const heading = contains && !(allLeft && allRight) ? smaller + "의 결과 · " + larger + "에 포함" :
+    leftName + " · " + rightName + " — " +
+    (contains ? "보고서 결과 모두 일치" : "공통 결과 " + common.length + "개");
+  const row = expandable(heading, note);
+  const pairs = textNode("ul");
+  for (const [position, entry] of [left, right].entries()) {
+    const matched = new Set(common.map(items => items[position]));
+    for (const item of matched) {
+      const result = textNode("li", entryName(entry) + " — " + item.outcome);
+      if (item.unverifiedCompletion) result.append(textNode("p", "확인 필요 · " + item.unverifiedCompletion, "secondary"));
+      pairs.append(result);
+    }
+    const additional = entry.report.cases.filter(item => !matched.has(item)).map(item => item.title);
+    if (additional.length) {
+      row.append(textNode("p", entryName(entry) + "의 다른 결과 · " + additional.join(", "), "coverage-note"));
+    }
+  }
+  row.append(pairs, textNode("p", "도입 전 확인 · 지원하는 입력, 접근 권한, 운영 조건", "coverage-note"));
+  return row;
+}
+
+function renderOutcomeGroup(group) {
+  const members = [...group.members];
+  const row = expandable(group.label + " · " + members.length + "개 과제");
+  const preview = members.slice(0, 4).map(([entry]) => entryName(entry)).join(", ");
+  const more = members.length > 4 ? " 외 " + (members.length - 4) + "개" : "";
+  row.querySelector("summary").append(textNode("span", preview + more, "step-label"));
+  const list = textNode("ul");
+  for (const [entry, evidence] of members) {
+    const item = textNode("li");
+    item.append(textNode("strong", entryName(entry)), textNode("p", evidence.outcome),
+      textNode("p", "입력과 조건 · " + [evidence.input, ...evidence.conditions].join(" "), "coverage-note"));
+    list.append(item);
+  }
+  row.append(list);
+  return row;
+}
+
+function showRows(rows, limit, name) {
+  if (rows.length <= limit) return rows;
+  const rest = expandable(name + " " + (rows.length - limit) + "개 더 보기");
+  rest.append(...rows.slice(limit));
+  return [...rows.slice(0, limit), rest];
+}
+
+function initiativeRows({ coverage, partial, sources, search, connections }) {
+  const rows = new Map(entries.map(entry => [entry, { entry, inputs: [], relations: [],
+    sharedSearch: search.length > 1 && search.includes(entry) }]));
+  for (const source of sources) {
+    for (const member of source.members.keys()) {
+      rows.get(member).inputs.push({ name: source.label, count: source.members.size });
+    }
+  }
+  for (const { left, right, common, allLeft, allRight } of [...coverage, ...partial]) {
+    for (const [entry, other, allHere, allThere] of [[left, right, allLeft, allRight], [right, left, allRight, allLeft]]) {
+      const otherName = entryName(other);
+      let title = "결과 " + common.length + "개 공통 · " + otherName;
+      if (allHere && allThere) title = "보고서 결과 일치 · " + otherName;
+      else if (allThere) title = otherName + "의 결과를 포함할 후보";
+      else if (allHere) title = otherName + "에 포함될 후보";
+      rows.get(entry).relations.push({ kind: "result", title,
+        detail: entryName(entry) + " " + common.length + "/" + entry.report.cases.length +
+          "개 · " + entryName(other) + " " + common.length + "/" + other.report.cases.length + "개" });
+    }
+  }
+  for (const { from, to, evidence } of connections) {
+    rows.get(from).relations.push({ kind: "link", title: "자료 제공 → " + entryName(to), detail: evidence.flow.title });
+    rows.get(to).relations.push({ kind: "link", title: entryName(from) + " → 자료 수신", detail: evidence.flow.title });
+  }
+  return [...rows.values()];
+}
+
+function renderInitiativeRow({ entry, inputs, sharedSearch, relations }) {
+  const { principal, cases, sources } = entry.report;
+  const row = textNode("tr");
+  const title = textNode("th", entryName(entry));
+  title.scope = "row";
+  if (cases.length > 1) title.append(textNode("span", "활용 사례 " + cases.length + "개", "case-total"));
+  const outcome = textNode("td");
+  if (principal.title !== entry.report.model.project) outcome.append(textNode("strong", principal.title));
+  outcome.append(textNode("p", principal.outcome, "secondary"));
+  if (principal.unverifiedCompletion) outcome.append(textNode("p", "확인 필요 · " + principal.unverifiedCompletion, "secondary"));
+  if (cases.length > 1) {
+    const extra = expandable("다른 결과 " + (cases.length - 1) + "개");
+    extra.classList.add("more-cases");
+    const results = textNode("ul");
+    for (const item of cases.slice(1)) {
+      const result = textNode("li", item.title + " · " + item.outcome, "secondary");
+      if (item.unverifiedCompletion) result.append(textNode("p", "확인 필요 · " + item.unverifiedCompletion));
+      results.append(result);
+    }
+    extra.append(results);
+    outcome.append(extra);
+  }
+  const input = textNode("td", "", "secondary");
+  const systems = [...new Set(sources.map(source => source.name))];
+  const sharedNames = new Set(inputs.map(item => item.name.toLowerCase()));
+  const otherSystems = systems.filter(name => !sharedNames.has(name.toLowerCase()));
+  if (!systems.length || otherSystems.length) input.append(textNode("p", otherSystems.join(", ") || principal.input));
+  for (const shared of inputs) input.append(textNode("p", shared.name + " 입력 · " + shared.count + "개 과제"));
+  if (sharedSearch) input.append(textNode("p", "텍스트 색인과 검색 공통"));
+  const related = textNode("td");
+  if (!relations.length) {
+    related.append(textNode("span", "—", "secondary"));
+  } else {
+    const more = relations.length > 1 ? " 외 " + (relations.length - 1) + "건" : "";
+    const evidence = expandable(relations[0].title + more);
+    const list = textNode("ul");
+    for (const relation of relations) {
+      const item = textNode("li");
+      item.append(textNode("span", relation.title), textNode("p", relation.detail, "secondary"));
+      list.append(item);
+    }
+    evidence.append(list);
+    related.append(evidence);
+  }
+  row.append(title, outcome, input, related);
+  return row;
+}
+
+function renderInitiativeTable(overview) {
+  const all = initiativeRows(overview);
+  const views = [
+    ["all", "전체", all],
+    ["results", "결과가 겹침", all.filter(row => row.relations.some(item => item.kind === "result"))],
+    ["inputs", "입력·처리 공통", all.filter(row => row.inputs.length || row.sharedSearch)],
+    ["links", "자료 연결", all.filter(row => row.relations.some(item => item.kind === "link"))],
+  ];
+  const filters = byId("table-filters");
+  if (!views.some(([key, , rows]) => key === tableFilter && rows.length)) tableFilter = "all";
+
+  function show(key, rows) {
+    tableFilter = key;
+    for (const button of filters.children) button.setAttribute("aria-pressed", String(button.value === key));
+    byId("initiative-rows").replaceChildren(...rows.map(renderInitiativeRow));
+    byId("table-status").textContent = rows.length + "개 표시";
+    byId("initiative-table").parentElement.scrollTop = 0;
+  }
+
+  filters.replaceChildren(...views.map(([key, label, rows]) => {
+    const button = textNode("button", label + " " + rows.length);
+    button.type = "button";
+    button.value = key;
+    button.disabled = !rows.length;
+    button.addEventListener("click", () => show(key, rows));
+    return button;
+  }));
+  show(tableFilter, views.find(([key]) => key === tableFilter)[2]);
+}
+
+function renderOverview() {
+  byId("overview").hidden = !entries.length;
+  const overview = reportComparison.summarize(entries);
+  const { coverage, outcomes, sources, search, connections, partial } = overview;
+  renderInitiativeTable(overview);
+  const counts = [
+    ["과제", entries.length], ["포함·대체 후보 관계", coverage.length],
+    ["공통 결과 그룹", outcomes.length], ["입력 시스템 그룹", sources.length],
+  ].map(([label, count]) => {
+    const group = textNode("div");
+    group.append(textNode("dt", label), textNode("dd", String(count)));
+    return group;
+  });
+  byId("overview-counts").replaceChildren(...counts);
+  byId("coverage-groups").replaceChildren(...(coverage.length ? showRows(coverage.map(renderCoverage), 5, "후보 관계") :
+    [textNode("p", "현재 보고서에서 한 과제의 결과를 다른 과제가 모두 다루는 관계를 찾지 못했습니다.", "secondary")]));
+  const resultRows = showRows(outcomes.map(renderOutcomeGroup), 5, "결과 그룹");
+  if (partial.length) {
+    const partialRows = expandable("일부 결과가 겹치는 관계 " + partial.length + "개");
+    partialRows.append(...showRows(partial.map(renderCoverage), 5, "관계"));
+    resultRows.push(partialRows);
+  }
+  byId("result-groups").replaceChildren(...(resultRows.length ? resultRows :
+    [textNode("p", "같은 최종 결과로 묶인 과제가 없습니다.", "secondary")]));
+  const commonWithin = members => outcomes.filter(group => members.filter(entry => group.members.has(entry)).length > 1).length;
+  const ingredients = sources.map(group => {
+    const members = [...group.members.keys()];
+    return groupRow(group.label + " 입력 · " + members.length + "/" + entries.length + "개 과제 · 공통 결과 " +
+      commonWithin(members) + "개", members.map(entryName).join(", "));
+  });
+  if (search.length > 1) {
+    ingredients.push(groupRow("텍스트 색인과 검색 · " + search.length + "/" + entries.length + "개 과제 · 공통 결과 " +
+      commonWithin(search) + "개",
+      search.map(entryName).join(", ")));
+  }
+  byId("ingredient-groups").replaceChildren(...(ingredients.length ? showRows(ingredients, 5, "공통 항목") :
+    [textNode("p", "현재 보고서에서 공통 입력 시스템이나 처리 단계가 확인된 과제는 없습니다.", "secondary")]));
+  const recorded = connections.map(link => groupRow(entryName(link.from) + " → " + entryName(link.to),
+    link.evidence.flow.title));
+  byId("connection-groups").replaceChildren(...(recorded.length ? showRows(recorded, 5, "자료 연결") :
+    [textNode("p", "과제 사이에 자료를 주고받는 경로가 보고서에 기록되지 않았습니다.", "secondary")]));
+}
+
+function renderCase(entry, match) {
+  const { model, principal } = entry.report;
+  const column = textNode("article", "", "case");
+  column.append(textNode("h3", entryName(entry)), textNode("p", model.summary, "secondary"),
+    textNode("p", principal.title, "case-title"));
+  const path = textNode("ol", "", "steps");
+  const separateSearch = match && !principal.flows.has(match.search.flow);
+  const sharedStep = match && !separateSearch ? principal.steps.findIndex(step => indexedLookup.test(step)) : -1;
+  principal.steps.forEach((step, index) => {
+    const item = textNode("li");
+    if (index === sharedStep) {
+      item.classList.add("shared");
+      item.append(textNode("span", "공통 검색 단계", "step-label"));
+    }
+    item.append(document.createTextNode(step));
+    path.append(item);
+  });
+  const result = textNode("li", "", "result");
+  result.append(textNode("span", "결과", "step-label"), document.createTextNode(principal.outcome));
+  path.append(result);
+  column.append(path, detailList([
+    ["시작할 때 필요한 자료", principal.input],
+    ...(principal.preparation ? [["사전 준비", principal.preparation]] : []),
+    ...(separateSearch ? [["별도로 제공하는 검색", match.search.flow.title]] : []),
+    ["보고서의 확인 범위", statusText[principal.status]],
+    ...(principal.unverifiedCompletion ? [["확인 필요", principal.unverifiedCompletion]] : []),
+  ]));
+  return column;
+}
+
+function addEvidence(owner, item) {
+  const block = textNode("div", "", "evidence");
+  block.append(textNode("h3", owner.model.project + " · " + item.flow.title));
+  block.append(detailList([
+    ["호출 조건", item.flow.trigger],
+    ["들어오는 자료", item.flow.input],
+    ...([...item.flow.steps, ...item.route.steps].length
+      ? [["보고서에 적힌 동작", [...item.flow.steps, ...item.route.steps].map(step => step.text).join(" ")]] : []),
+    ["결과", item.route.outcome],
+    ...(item.route.unverified_completion ? [["확인 필요", item.route.unverified_completion]] : []),
+    ...((item.flow.constraints ?? []).length ? [["제약", item.flow.constraints.join(" ")]] : []),
+  ]));
+  comparisonEvidence.append(block);
+}
+
+function renderComparison(baseline, candidate) {
+  comparison.hidden = !candidate;
+  if (!candidate) return;
+  const target = candidate.entry;
+  byId("comparison-title").textContent = entryName(baseline) + " · " + entryName(target);
+  processPair.replaceChildren(renderCase(baseline, candidate.search?.[0]), renderCase(target, candidate.search?.[1]));
+  const relationship = byId("relationship");
+  relationship.replaceChildren(textNode("p", candidate.label + " · " + candidate.description, "relationship"));
+  comparisonEvidence.replaceChildren();
+  evidencePanel.hidden = !candidate.links && !candidate.search &&
+    !baseline.report.principal.constraints.length && !target.report.principal.constraints.length;
+  evidencePanel.open = false;
+  if (candidate.links) {
+    for (const { consumer, provider, evidence, offered } of candidate.links) {
+      relationship.append(textNode("p", provider.model.project + " → " + consumer.model.project, "edge"));
+      if (offered) {
+        relationship.append(textNode("p", "제공 기능 · " + offered.flow.title, "secondary"));
+        addEvidence(provider, offered);
+      }
+      relationship.append(textNode("p", "가져오는 자료 · " + evidence.flow.input, "secondary"));
+      addEvidence(consumer, evidence);
+    }
+    relationship.append(textNode("p", "도입 전 확인 · 호출 권한, 결과 형식, 지원 버전", "secondary"));
+  } else if (candidate.search) {
+    const [left, right] = candidate.search;
+    relationship.append(textNode("p", left.search.flow.title + " / " + right.search.flow.title, "edge"),
+      textNode("p", "도입 전 확인 · 검색 결과를 가져오는 방법, 자료에 접근할 권한", "secondary"));
+    candidate.search.forEach((item, pos) => {
+      const owner = (pos === 0 ? baseline : target).report;
+      addEvidence(owner, item.indexing);
+      if (item.search.flow !== item.indexing.flow) addEvidence(owner, item.search);
+      const offered = reportComparison.providedInterface(owner, /(?:검색|조회) 결과/);
+      if (offered && offered.flow !== item.search.flow) addEvidence(owner, offered);
+    });
+  } else {
+    relationship.append(textNode("p", "두 과제의 주된 결과부터 비교할 수 있습니다.", "secondary"));
+  }
+  for (const { report } of [baseline, target]) {
+    if (report.principal.constraints.length) {
+      const block = textNode("div", "", "evidence");
+      block.append(textNode("h3", report.model.project + " · 주요 사례의 제약"),
+        textNode("p", report.principal.constraints.join(" ")));
+      comparisonEvidence.append(block);
+    }
+  }
+}
+
+function renderPortfolio() {
+  const baseline = entries[Number(selector.value)];
+  const candidates = baseline ? reportComparison.portfolio(baseline, entries) : [];
+  byId("portfolio").hidden = !candidates.length;
+  if (!candidates.some(row => row.entry === selected)) selected = candidates[0]?.entry;
+  candidateRows.replaceChildren(...candidates.map(candidate => {
+    const row = textNode("tr", "", candidate.entry === selected ? "selected" : "");
+    const name = textNode("th", entryName(candidate.entry));
+    name.scope = "row";
+    const detail = textNode("td");
+    detail.append(textNode("strong", candidate.label), textNode("p", candidate.description, "secondary"));
+    const action = textNode("td");
+    const button = textNode("button", "비교");
+    button.type = "button";
+    button.setAttribute("aria-label", entryName(candidate.entry) + " 비교");
+    button.setAttribute("aria-pressed", String(candidate.entry === selected));
+    button.addEventListener("click", () => {
+      selected = candidate.entry;
+      for (const item of candidateRows.rows) {
+        const active = item === row;
+        item.classList.toggle("selected", active);
+        item.querySelector("button").setAttribute("aria-pressed", String(active));
+      }
+      renderComparison(baseline, candidate);
+      comparison.scrollIntoView({ block: "start" });
+    });
+    action.append(button);
+    row.append(name, detail, action);
+    return row;
+  }));
+  renderComparison(baseline, candidates.find(row => row.entry === selected));
+}
+
+function renderLibrary() {
+  const previous = selector.value;
+  selector.replaceChildren(...entries.map((entry, index) => new Option(entryName(entry), index)));
+  if (previous) selector.value = previous;
+  selector.disabled = !entries.length;
+  byId("pair-detail").hidden = entries.length < 2;
+  renderOverview();
+  renderPortfolio();
+}
+
+selector.addEventListener("change", () => { selected = undefined; renderPortfolio(); });
+byId("import").addEventListener("change", async event => {
+  const field = event.currentTarget;
+  const files = [...field.files];
+  if (!files.length) return;
+  field.disabled = true;
+  let added = 0;
+  let duplicates = 0;
+  const errors = [];
+  try {
+    for (const file of files) {
+      try {
+        if (addReport(reportComparison.readReport(await file.text()), file.name)) added++;
+        else duplicates++;
+      } catch (error) {
+        errors.push(file.name + " · " + error.message);
+      }
+    }
+    renderLibrary();
+    importStatus.textContent = [
+      "보고서 " + entries.length + "건", added ? added + "건 추가" : "",
+      duplicates ? "중복 " + duplicates + "건" : "", ...errors,
+    ].filter(Boolean).join(" / ");
+  } finally {
+    field.value = "";
+    field.disabled = false;
+  }
+});
+
+for (const { model, file } of JSON.parse(byId("comparison-reports").textContent)) {
+  addReport(reportComparison.validateModel(model), file);
+}
+renderLibrary();
+if (entries.length) importStatus.textContent = "보고서 " + entries.length + "건";
+</script>
+</body>
+</html>

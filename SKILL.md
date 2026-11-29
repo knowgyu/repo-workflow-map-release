@@ -1,0 +1,19 @@
+---
+name: repo-workflow-map
+description: Generate a standalone Korean HTML workflow map (Y) from one or more local repos. Use when sharing what a project actually does with colleagues or preparing comparable project descriptions without sharing source.
+---
+
+# Repo workflow map
+
+Produce one standalone Korean HTML report. Use static inspection without production credentials or service calls. Keep code paths, snippets and private identifiers out of the working files and report.
+
+Open each linked procedure when its step starts. Resolve script paths from this skill's directory.
+
+1. **Set the scope.** Read [scope selection](references/scope.md). Continue when the local Git roots and a private working directory are ready.
+2. **List the starts.** Read [entry points](references/inventory.md). Write and validate `inventory.json` before tracing.
+3. **Trace the results.** Read [source tracing](references/trace.md). Continue after the forward and reverse traces pass the `audit.json` check.
+4. **Choose the cases.** Read [case selection](references/cases.md). Select the main cases and the additional results a reader could use on their own. Verify the data source and conditions that change what the user does or gets.
+5. **Write the model.** Read [the report format](references/format.md). Write `model.json` with both sets of cases and their adoption facts. Use the [role diagram rules](references/format.md#role-diagram) when who decides, acts, or receives the result matters.
+6. **Review and revise.** Follow [source review](references/review.md). Confirm the overview, each case and any role diagram against the source before completing `review.json` for the final model.
+7. **Resolve any remaining user decisions.** Read [final confirmation](references/confirm.md). Ask only about answers that would change the report. Continue directly to publishing when the report is clear.
+8. **Publish.** Run `python scripts/trace.py publish inventory.json audit.json model.json OUTPUT.html --review review.json --require-adoption --require-case-review`. Resolve failed checks, then open and inspect the standalone HTML. Deliver only the HTML.
