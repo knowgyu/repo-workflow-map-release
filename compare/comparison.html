@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">
-<title>과제 관계 지도</title>
+<title>프로젝트 관계 지도</title>
 <style id="report-font"></style>
 <style>
 :root {
@@ -112,8 +112,8 @@ summary { font-weight: 650; width: fit-content; }
 <main>
   <header>
     <div>
-      <h1>과제 관계 지도</h1>
-      <p>과제마다 어떤 결과를 내는지 훑고, 같은 결과를 내거나 입력을 공유하는 과제를 찾아봅니다.</p>
+      <h1>프로젝트 관계 지도</h1>
+      <p>프로젝트마다 어떤 결과를 내는지 훑고, 같은 결과를 내거나 입력을 공유하는 프로젝트를 찾아봅니다.</p>
       <p id="dataset-label"></p>
     </div>
     <div class="report-library">
@@ -122,16 +122,16 @@ summary { font-weight: 650; width: fit-content; }
     </div>
   </header>
   <section id="overview" aria-labelledby="overview-title" hidden>
-    <h2 id="overview-title">전체 과제</h2>
+    <h2 id="overview-title">전체 프로젝트</h2>
     <dl id="overview-counts" class="overview-counts"></dl>
     <div class="table-toolbar">
-      <div id="table-filters" class="table-toolbar" role="group" aria-label="과제 표 보기"></div>
+      <div id="table-filters" class="table-toolbar" role="group" aria-label="프로젝트 표 보기"></div>
       <p id="table-status" class="secondary" role="status"></p>
     </div>
-    <div class="table-frame" role="region" aria-label="전체 과제 비교 표" tabindex="0">
-      <table id="initiative-table" aria-label="과제별 결과와 관계">
+    <div class="table-frame" role="region" aria-label="전체 프로젝트 비교 표" tabindex="0">
+      <table id="initiative-table" aria-label="프로젝트별 결과와 관계">
         <colgroup><col><col><col><col></colgroup>
-        <thead><tr><th scope="col">과제</th><th scope="col">주요 결과</th><th scope="col">입력과 공통 처리</th><th scope="col">다른 과제와의 관계</th></tr></thead>
+        <thead><tr><th scope="col">프로젝트</th><th scope="col">주요 결과</th><th scope="col">입력과 공통 처리</th><th scope="col">다른 프로젝트와의 관계</th></tr></thead>
         <tbody id="initiative-rows"></tbody>
       </table>
     </div>
@@ -139,23 +139,23 @@ summary { font-weight: 650; width: fit-content; }
       <summary>관계별로 묶어 보기</summary>
       <div class="overview-columns">
         <div class="overview-panel"><h3>포함·대체 후보</h3><div id="coverage-groups"></div></div>
-        <div class="overview-panel"><h3>같은 결과가 있는 과제</h3><div id="result-groups"></div></div>
+        <div class="overview-panel"><h3>같은 결과가 있는 프로젝트</h3><div id="result-groups"></div></div>
         <div class="overview-panel"><h3>공통 입력 시스템과 처리 단계</h3><div id="ingredient-groups"></div></div>
         <div class="overview-panel"><h3>보고서에 기록된 자료 연결</h3><div id="connection-groups"></div></div>
       </div>
     </details>
     <details id="method"><summary>집계 기준</summary>
-      <p>결과 그룹은 같은 활용 사례와 확인된 최종 결과를 함께 대조합니다. 한 과제가 상대 보고서에 나온 결과를 모두 다루면 포함 후보로 표시합니다. 도입 가능성은 자료 형식, 권한, 실행 조건을 확인한 뒤 판단합니다.</p>
+      <p>결과 그룹은 같은 활용 사례와 확인된 최종 결과를 함께 대조합니다. 한 프로젝트가 상대 보고서에 나온 결과를 모두 다루면 포함 후보로 표시합니다. 도입 가능성은 자료 형식, 권한, 실행 조건을 확인한 뒤 판단합니다.</p>
       <p>공통 입력 시스템이나 처리 단계는 결과 집계에 들어가지 않습니다. 현재 결과 대조는 활용 사례·입력·결과의 표기가 일치하거나, 문서 본문 검색처럼 정해 둔 표현에 해당할 때 집계합니다. 표현 차이와 보고서 누락은 집계에 영향을 줄 수 있습니다.</p>
     </details>
   </section>
   <details id="pair-detail" hidden>
-    <summary>두 과제 자세히 보기</summary>
-    <div class="controls"><label><span>기준 과제</span><select id="baseline"></select></label></div>
+    <summary>두 프로젝트 자세히 보기</summary>
+    <div class="controls"><label><span>기준 프로젝트</span><select id="baseline"></select></label></div>
   <section id="portfolio" aria-labelledby="portfolio-title" hidden>
-    <h2 id="portfolio-title">검토할 과제</h2>
+    <h2 id="portfolio-title">검토할 프로젝트</h2>
     <table>
-      <thead><tr><th scope="col">과제</th><th scope="col">비교할 이유</th><th scope="col">과정도</th></tr></thead>
+      <thead><tr><th scope="col">프로젝트</th><th scope="col">비교할 이유</th><th scope="col">과정도</th></tr></thead>
       <tbody id="candidates"></tbody>
     </table>
   </section>
@@ -482,7 +482,7 @@ function renderCoverage(relation) {
 
 function renderOutcomeGroup(group) {
   const members = [...group.members];
-  const row = expandable(group.label + " · " + members.length + "개 과제");
+  const row = expandable(group.label + " · " + members.length + "개 프로젝트");
   const preview = members.slice(0, 4).map(([entry]) => entryName(entry)).join(", ");
   const more = members.length > 4 ? " 외 " + (members.length - 4) + "개" : "";
   row.querySelector("summary").append(textNode("span", preview + more, "step-label"));
@@ -558,7 +558,7 @@ function renderInitiativeRow({ entry, inputs, sharedSearch, relations }) {
   const sharedNames = new Set(inputs.map(item => item.name.toLowerCase()));
   const otherSystems = systems.filter(name => !sharedNames.has(name.toLowerCase()));
   if (!systems.length || otherSystems.length) input.append(textNode("p", otherSystems.join(", ") || principal.input));
-  for (const shared of inputs) input.append(textNode("p", shared.name + " 입력 · " + shared.count + "개 과제"));
+  for (const shared of inputs) input.append(textNode("p", shared.name + " 입력 · " + shared.count + "개 프로젝트"));
   if (sharedSearch) input.append(textNode("p", "텍스트 색인과 검색 공통"));
   const related = textNode("td");
   if (!relations.length) {
@@ -615,7 +615,7 @@ function renderOverview() {
   const { coverage, outcomes, sources, search, connections, partial } = overview;
   renderInitiativeTable(overview);
   const counts = [
-    ["과제", entries.length], ["포함·대체 후보 관계", coverage.length],
+    ["프로젝트", entries.length], ["포함·대체 후보 관계", coverage.length],
     ["공통 결과 그룹", outcomes.length], ["입력 시스템 그룹", sources.length],
   ].map(([label, count]) => {
     const group = textNode("div");
@@ -624,7 +624,7 @@ function renderOverview() {
   });
   byId("overview-counts").replaceChildren(...counts);
   byId("coverage-groups").replaceChildren(...(coverage.length ? showRows(coverage.map(renderCoverage), 5, "후보 관계") :
-    [textNode("p", "현재 보고서에서 한 과제의 결과를 다른 과제가 모두 다루는 관계를 찾지 못했습니다.", "secondary")]));
+    [textNode("p", "현재 보고서에서 한 프로젝트의 결과를 다른 프로젝트가 모두 다루는 관계를 찾지 못했습니다.", "secondary")]));
   const resultRows = showRows(outcomes.map(renderOutcomeGroup), 5, "결과 그룹");
   if (partial.length) {
     const partialRows = expandable("일부 결과가 겹치는 관계 " + partial.length + "개");
@@ -632,24 +632,24 @@ function renderOverview() {
     resultRows.push(partialRows);
   }
   byId("result-groups").replaceChildren(...(resultRows.length ? resultRows :
-    [textNode("p", "같은 최종 결과로 묶인 과제가 없습니다.", "secondary")]));
+    [textNode("p", "같은 최종 결과로 묶인 프로젝트가 없습니다.", "secondary")]));
   const commonWithin = members => outcomes.filter(group => members.filter(entry => group.members.has(entry)).length > 1).length;
   const ingredients = sources.map(group => {
     const members = [...group.members.keys()];
-    return groupRow(group.label + " 입력 · " + members.length + "/" + entries.length + "개 과제 · 공통 결과 " +
+    return groupRow(group.label + " 입력 · " + members.length + "/" + entries.length + "개 프로젝트 · 공통 결과 " +
       commonWithin(members) + "개", members.map(entryName).join(", "));
   });
   if (search.length > 1) {
-    ingredients.push(groupRow("텍스트 색인과 검색 · " + search.length + "/" + entries.length + "개 과제 · 공통 결과 " +
+    ingredients.push(groupRow("텍스트 색인과 검색 · " + search.length + "/" + entries.length + "개 프로젝트 · 공통 결과 " +
       commonWithin(search) + "개",
       search.map(entryName).join(", ")));
   }
   byId("ingredient-groups").replaceChildren(...(ingredients.length ? showRows(ingredients, 5, "공통 항목") :
-    [textNode("p", "현재 보고서에서 공통 입력 시스템이나 처리 단계가 확인된 과제는 없습니다.", "secondary")]));
+    [textNode("p", "현재 보고서에서 공통 입력 시스템이나 처리 단계가 확인된 프로젝트는 없습니다.", "secondary")]));
   const recorded = connections.map(link => groupRow(entryName(link.from) + " → " + entryName(link.to),
     link.evidence.flow.title));
   byId("connection-groups").replaceChildren(...(recorded.length ? showRows(recorded, 5, "자료 연결") :
-    [textNode("p", "과제 사이에 자료를 주고받는 경로가 보고서에 기록되지 않았습니다.", "secondary")]));
+    [textNode("p", "프로젝트 사이에 자료를 주고받는 경로가 보고서에 기록되지 않았습니다.", "secondary")]));
 }
 
 function renderCase(entry, match) {
@@ -732,7 +732,7 @@ function renderComparison(baseline, candidate) {
       if (offered && offered.flow !== item.search.flow) addEvidence(owner, offered);
     });
   } else {
-    relationship.append(textNode("p", "두 과제의 주된 결과부터 비교할 수 있습니다.", "secondary"));
+    relationship.append(textNode("p", "두 프로젝트의 주된 결과부터 비교할 수 있습니다.", "secondary"));
   }
   for (const { report } of [baseline, target]) {
     if (report.principal.constraints.length) {

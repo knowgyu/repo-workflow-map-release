@@ -85,7 +85,7 @@ class WorkflowReportTest(unittest.TestCase):
             "id": "returned", "title": "반려 확인", "steps": ["반려 내용을 확인한다."],
             "routes": ["review.returned"], "appendix_only": True,
         })
-        main = {"id": "leave-approval", "result": "장부에 승인 내역 반영", "adoption": "신청서 필요", "status": "covered"}
+        main = {"id": "book-checkout", "result": "장부에 승인 내역 반영", "adoption": "신청서 필요", "status": "covered"}
         appendix = {"id": "returned", "result": "반려 사유 표시", "adoption": "권한 범위 확인 필요", "status": "covered"}
         self.model["scenarios"][1]["adoption"] = {
             "source": {"status": "not-applicable"},
@@ -126,11 +126,11 @@ class WorkflowReportTest(unittest.TestCase):
     def test_appendix_case_and_its_adoption_facts_are_included_for_comparison(self):
         self.model["scenarios"][0]["adoption"] = {"source": {"status": "not-applicable"}, "conditions": []}
         case = {
-            "id": "decline", "title": "휴가 신청 반려", "appendix_only": True,
+            "id": "decline", "title": "도서 대출 신청 반려", "appendix_only": True,
             "steps": ["관리자가 반려 사유를 남긴다."], "routes": ["review.returned"],
             "adoption": {
-                "source": {"status": "implemented", "text": "접수한 휴가 신청"},
-                "conditions": [{"status": "unverified", "text": "부서별 승인자 지정 범위"}],
+                "source": {"status": "implemented", "text": "접수한 도서 대출 신청"},
+                "conditions": [{"status": "unverified", "text": "도서별 대출 가능 기간"}],
             },
         }
         self.model["scenarios"].append(case)
@@ -140,15 +140,15 @@ class WorkflowReportTest(unittest.TestCase):
         self.assertNotIn(case["title"], visible)
         self.assertIn(case["title"], appendix)
         self.assertIn("신청자가 반려 사유를 확인할 수 있다.", appendix)
-        self.assertIn("접수한 휴가 신청", appendix)
-        self.assertIn("부서별 승인자 지정 범위 <small>확인 필요</small>", appendix)
+        self.assertIn("접수한 도서 대출 신청", appendix)
+        self.assertIn("도서별 대출 가능 기간 <small>확인 필요</small>", appendix)
         model = json.loads(re.search(r'<script id="workflow-model" type="application/json">(.*?)</script>', page)[1])
         self.assertEqual(model["scenarios"][1], case)
 
     def test_strict_publication_requires_adoption_and_a_visible_principal_case(self):
         result, page = self.publish(require_adoption=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Missing adoption facts for leave-approval", result.stderr)
+        self.assertIn("Missing adoption facts for book-checkout", result.stderr)
         self.assertEqual(page, "")
 
         scenario = self.model["scenarios"][0]
@@ -162,15 +162,15 @@ class WorkflowReportTest(unittest.TestCase):
             validate(self.model)
 
     def test_published_report_shows_outcomes_and_keeps_scenario_steps_in_appendix(self):
-        self.model["use_case_basis"] = "접수된 휴가 신청"
+        self.model["use_case_basis"] = "접수된 도서 대출 신청"
         result, page = self.publish()
         self.assertEqual(result.returncode, 0, result.stderr)
         report = page[page.index("<body>"):page.index("</main>")]
         visible, appendix = report.split('<details class="report-appendix">', 1)
         self.assertIn('class="use-case-map has-basis"', visible)
         self.assertNotIn('class="use-case-paths"', visible)
-        outcome = "승인된 휴가가 근태 장부에 남는다."
-        expected = [self.model["summary"], "주요 활용 사례", "접수된 휴가 신청", outcome, "시스템 구성"]
+        outcome = "대출 기록에 도서와 반납 기한이 남는다."
+        expected = [self.model["summary"], "주요 활용 사례", "접수된 도서 대출 신청", outcome, "시스템 구성"]
         cursor = 0
         for item in expected:
             cursor = visible.index(item, cursor) + len(item)
@@ -179,7 +179,7 @@ class WorkflowReportTest(unittest.TestCase):
         self.assertNotIn("처리 과정", visible)
         self.assertNotIn('class="work-handoff"', visible)
         first = self.model["scenarios"][0]
-        section = re.search(r'<section id="scenario.leave-approval">(.*?)</section>', appendix, re.S)
+        section = re.search(r'<section id="scenario.book-checkout">(.*?)</section>', appendix, re.S)
         self.assertIsNotNone(section)
         self.assertTrue(section[1].startswith(f'<h3>{first["title"]}</h3>'))
         for step in first["steps"]:
@@ -192,10 +192,10 @@ class WorkflowReportTest(unittest.TestCase):
 
     def test_role_diagram_shows_a_short_handoff_in_order(self):
         self.model["work_handoff"] = {
-            "title": "승인 확인과 근태 등록",
+            "title": "승인 확인과 대출 등록",
             "stages": [
                 {"actor": "관리자", "action": "신청 승인", "kind": "person"},
-                {"actor": "근태 시스템", "action": "승인된 기간 등록", "kind": "tool"},
+                {"actor": "대출 시스템", "action": "반납 기한 등록", "kind": "tool"},
             ],
         }
         result, page = self.publish()
@@ -203,8 +203,8 @@ class WorkflowReportTest(unittest.TestCase):
         section = re.search(r'<section class="work-handoff".*?</section>', page, re.S)[0]
         self.assertIn('class="stages handoff-linear"', section)
         self.assertIn('class="component role-person"><b>관리자</b>', section)
-        self.assertIn('class="component role-tool"><b>근태 시스템</b>', section)
-        self.assertLess(section.index("신청 승인"), section.index("승인된 기간 등록"))
+        self.assertIn('class="component role-tool"><b>대출 시스템</b>', section)
+        self.assertLess(section.index("신청 승인"), section.index("반납 기한 등록"))
         self.assertLess(page.index(section), page.index("시스템 구성"))
 
         self.model["work_handoff"]["stages"][0]["kind"] = "unknown"
@@ -215,13 +215,13 @@ class WorkflowReportTest(unittest.TestCase):
 
     def test_role_diagram_arranges_real_branches_and_parallel_actions(self):
         parallel = {"parallel": [
-            {"actor": "검토자", "action": "증빙 확인"},
-            {"actor": "근태 시스템", "action": "잔여 일수 계산"},
+            {"actor": "검토자", "action": "이용자 정보 확인"},
+            {"actor": "대출 시스템", "action": "대출 가능 여부 확인"},
         ]}
-        approved = {"when": "승인하면", "steps": [{"actor": "근태 시스템", "action": "기간 등록"}]}
-        returned = {"when": "보완이 필요하면", "steps": [{"actor": "신청자", "action": "증빙 다시 제출"}]}
-        self.model["work_handoff"] = {"title": "휴가 신청의 검토와 처리", "stages": [
-            {"actor": "신청자", "action": "휴가 신청 제출"},
+        approved = {"when": "승인하면", "steps": [{"actor": "대출 시스템", "action": "대출 등록"}]}
+        returned = {"when": "보완이 필요하면", "steps": [{"actor": "신청자", "action": "도서 정보 다시 제출"}]}
+        self.model["work_handoff"] = {"title": "도서 대출 신청의 검토와 처리", "stages": [
+            {"actor": "신청자", "action": "도서 대출 신청 제출"},
             parallel,
             {"branches": [approved, returned]},
         ]}
@@ -231,7 +231,7 @@ class WorkflowReportTest(unittest.TestCase):
         self.assertIn('class="handoff-vertical"', section)
         self.assertIn('class="handoff-parallel"', section)
         self.assertIn('class="handoff-branches"', section)
-        self.assertRegex(section, "승인하면.*기간 등록.*보완이 필요하면.*증빙 다시 제출")
+        self.assertRegex(section, "승인하면.*대출 등록.*보완이 필요하면.*도서 정보 다시 제출")
 
         returned["when"] = approved["when"]
         result, page = self.publish()
@@ -241,7 +241,7 @@ class WorkflowReportTest(unittest.TestCase):
 
     def test_independent_cases_each_show_an_input_action_and_result(self):
         self.model["scenarios"].append({
-            "id": "decline", "title": "휴가 신청 반려", "input": "반려 사유와 접수된 신청",
+            "id": "decline", "title": "도서 대출 신청 반려", "input": "반려 사유와 접수된 신청",
             "steps": ["관리자가 반려 사유를 작성한다."], "routes": ["review.returned"],
         })
         self.model["flows"][0]["routes"][1]["status"] = "documented"
@@ -252,10 +252,10 @@ class WorkflowReportTest(unittest.TestCase):
         rows = re.findall(r"<tr>(.*?)</tr>", diagram[1], re.S)
         self.assertEqual(re.findall(r'<th scope="col">(.*?)</th>', rows[0]), ["입력", "하는 일", "결과"])
         self.assertEqual(re.findall(r"<td>(.*?)</td>", rows[1]), [
-            "휴가 기간과 신청 사유", "<strong>휴가 승인과 근태 반영</strong>", "<p>승인된 휴가가 근태 장부에 남는다.</p>",
+            "대출할 도서와 이용자 정보", "<strong>도서 대출 승인</strong>", "<p>대출 기록에 도서와 반납 기한이 남는다.</p>",
         ])
         self.assertEqual(re.findall(r"<td>(.*?)</td>", rows[2]), [
-            "반려 사유와 접수된 신청", "<strong>휴가 신청 반려</strong>",
+            "반려 사유와 접수된 신청", "<strong>도서 대출 신청 반려</strong>",
             "<p>신청자가 반려 사유를 확인할 수 있다. <small>문서에 기재</small></p>",
         ])
 
@@ -269,14 +269,14 @@ class WorkflowReportTest(unittest.TestCase):
     def test_alternative_result_shows_conditions_in_either_use_case_diagram(self):
         self.model["scenarios"][0]["alternative_result"] = "review.returned"
         self.model["flows"][0]["routes"][1]["status"] = "documented"
-        for basis in (None, "접수된 휴가 신청"):
+        for basis in (None, "접수된 도서 대출 신청"):
             with self.subTest(basis=basis):
                 if basis:
                     self.model["use_case_basis"] = basis
                 result, page = self.publish()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 overview = page[page.index("<body>"):page.index("시스템 구성")]
-                self.assertIn('<span class="result-condition">승인하면</span>승인된 휴가가 근태 장부에 남는다.', overview)
+                self.assertIn('<span class="result-condition">승인하면</span>대출 기록에 도서와 반납 기한이 남는다.', overview)
                 self.assertIn('<span class="result-condition">반려하면</span>신청자가 반려 사유를 확인할 수 있다. '
                               '<small>문서에 기재</small>', overview)
 
@@ -309,8 +309,8 @@ class WorkflowReportTest(unittest.TestCase):
             "handoff": "가져온 신청 내역을 검토 화면에서 읽는다.",
         }
         self.model["flows"].append({
-            "id": "requests", "title": "휴가 신청 가져오기", "trigger": "신청 내역을 수신할 때",
-            "activation": ["event"], "input": "휴가 신청 내역", "steps": [],
+            "id": "requests", "title": "도서 대출 신청 가져오기", "trigger": "신청 내역을 수신할 때",
+            "activation": ["event"], "input": "도서 대출 신청 내역", "steps": [],
             "routes": [{"id": "imported", "when": "신청을 받으면", "steps": [],
                         "outcome": "신청을 검토 대기 목록에 저장한다.", "status": "implemented"}],
         })
@@ -326,7 +326,7 @@ class WorkflowReportTest(unittest.TestCase):
         body, appendix = page[page.index("<body>"):page.index("</main>")].split("AI용 상세 내용")
         self.assertNotIn(handoff, body)
         self.assertIn("<h4>자료 준비</h4>", appendix)
-        self.assertIn("휴가 신청 가져오기", appendix)
+        self.assertIn("도서 대출 신청 가져오기", appendix)
         self.assertIn(handoff, appendix)
 
         preparation_route = self.model["flows"][-1]["routes"][0]
@@ -338,7 +338,7 @@ class WorkflowReportTest(unittest.TestCase):
 
     def test_variants_of_the_same_final_route_share_one_use_case(self):
         scenario = self.model["scenarios"][0]
-        self.model["scenarios"].append({**scenario, "id": "second", "title": "다른 휴가 승인"})
+        self.model["scenarios"].append({**scenario, "id": "second", "title": "다른 도서 대출 승인"})
         result, page = self.publish()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("final route already used", result.stderr)
@@ -363,7 +363,7 @@ class WorkflowReportTest(unittest.TestCase):
 
     def test_unconfirmed_handoff_ends_the_representative_scenario(self):
         handoff = self.model["flows"][0]["routes"][0]
-        handoff.update(status="unverified", outcome="승인 내역을 외부 근태 시스템에 전송한다.")
+        handoff.update(status="unverified", outcome="승인 내역을 외부 대출 시스템에 전송한다.")
         result, page = self.publish()
         self.assertEqual(result.returncode, 0, result.stderr)
         visible = page[page.index("<body>"):page.index("시스템 구성")]
@@ -391,13 +391,13 @@ class WorkflowReportTest(unittest.TestCase):
 
     def test_published_scenarios_can_span_groups_and_show_distinct_results(self):
         self.model["flows"].append({
-            "id": "ledger", "title": "근태 장부 반영", "trigger": "승인 내역을 받았을 때",
+            "id": "ledger", "title": "대출 장부 반영", "trigger": "승인 내역을 받았을 때",
             "activation": ["internal"], "input": "승인 내역", "steps": [],
             "routes": [{"id": "posted", "when": "장부 반영을 마치면", "steps": [],
-                        "outcome": "직원이 근태 장부에서 잔여 일수를 확인한다.", "status": "implemented"}],
+                        "outcome": "이용자가 대출 목록에서 반납 기한을 확인한다.", "status": "implemented"}],
         })
         self.model["groups"].append({
-            "id": "attendance", "title": "근태 처리", "summary": "승인 내역을 근태 장부에 반영한다.",
+            "id": "loan-history", "title": "대출 기록 관리", "summary": "승인 내역을 대출 장부에 반영한다.",
             "flows": ["ledger"],
         })
         self.model["scenarios"][0]["routes"].append("ledger.posted")
@@ -405,17 +405,17 @@ class WorkflowReportTest(unittest.TestCase):
             "id": "return", "title": "반려 사유 안내", "steps": ["관리자가 반려 사유를 등록한다."],
             "routes": ["review.returned"],
         })
-        self.inventory["starts"].append({"id": "reflect", "action": "근태 반영", "mode": "internal"})
+        self.inventory["starts"].append({"id": "reflect", "action": "대출 반영", "mode": "internal"})
         self.audit["checks"][0]["starts"].append("reflect")
         self.audit["records"].append({
-            "id": "reflect", "state": "traced", "flows": ["ledger"], "finding": "근태 장부 반영",
+            "id": "reflect", "state": "traced", "flows": ["ledger"], "finding": "대출 장부 반영",
         })
         result, page = self.publish()
         self.assertEqual(result.returncode, 0, result.stderr)
         visible = page[page.index("<body>"):page.index("시스템 구성")]
         self.assertNotIn("관리자가 반려 사유를 등록한다.", visible)
         self.assertIn("관리자가 반려 사유를 등록한다.", page[page.index("AI용 상세 내용"):])
-        self.assertIn("직원이 근태 장부에서 잔여 일수를 확인한다.", visible)
+        self.assertIn("이용자가 대출 목록에서 반납 기한을 확인한다.", visible)
         self.assertIn("반려 사유 안내", visible)
         self.assertIn("신청자가 반려 사유를 확인할 수 있다.", visible)
 
@@ -437,7 +437,7 @@ class WorkflowReportTest(unittest.TestCase):
         self.assertNotIn("SQLite", body)
         self.assertIn('<h3>현재 구현</h3>', appendix)
         self.assertIn("SQLite", appendix)
-        self.assertIn('<h3>휴가 처리</h3>', appendix)
+        self.assertIn('<h3>도서 대출</h3>', appendix)
         self.assertIn('id="flow.review.route.returned"', appendix)
         self.assertIn("반려하면", appendix)
         model_block = re.search(r'<script id="workflow-model" type="application/json">(.*?)</script>', page)[1]
@@ -468,7 +468,7 @@ class WorkflowReportTest(unittest.TestCase):
         self.model["version"] = 4
         result, page = self.publish()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('id="scenario.leave-approval"', page)
+        self.assertIn('id="scenario.book-checkout"', page)
         self.assertIn('href="#flow.review.route.approved"', page)
         self.assertIn('href="#flow.review.route.returned"', page)
 

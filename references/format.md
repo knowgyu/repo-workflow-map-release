@@ -1,37 +1,37 @@
 # Workflow map format, version 5
 
-Use exactly the keys below. All free text is plain Korean prose except proper names. IDs are local lowercase ASCII slugs (letters first, then letters, digits or hyphens). IDs are unique within their sibling arrays. A node address is qualified by its flow and route so separate projects can reuse the same short IDs. The HTML embeds the model as JSON in the element with ID `workflow-model`.
+Use exactly the keys below. Write all report text, including diagram labels and appendix notes, in plain Korean. Keep public proper names and standard technical terms where they help identify the component. Use a descriptive title if the project's name is private, and refer to private systems, teams and accounts by their role. These rules apply to the embedded JSON as well as the page. IDs are local lowercase ASCII slugs (letters first, then letters, digits or hyphens). IDs are unique within their sibling arrays. A node address is qualified by its flow and route so separate projects can reuse the same short IDs. The HTML embeds the model as JSON in the element with ID `workflow-model`.
 
     {
       "version": 5,
-      "project": "휴가 신청",
-      "summary": "휴가 신청을 검토하고 승인 내역을 근태 기록에 반영한다.",
+      "project": "도서 대출 관리",
+      "summary": "도서 대출 신청을 검토하고 결과를 대출 기록에 남긴다.",
       "scenarios": [{
-        "id": "leave-approval", "title": "휴가 승인과 근태 반영",
-        "steps": ["관리자가 접수된 신청을 연다.", "신청 기간과 잔여 일수를 확인하고 승인한다."],
+        "id": "book-checkout", "title": "도서 대출 승인",
+        "steps": ["관리자가 접수된 신청을 연다.", "도서가 대출 가능한지 확인하고 승인한다."],
         "routes": ["review.approved"]
       }],
       "architecture": {
-        "components": [{"id":"review","name":"신청 검토","role":"승인·반려 처리"},{"id":"ledger","name":"근태 장부","role":"승인 내역 저장","technology":"관계형 DB","implementation":"SQLite 파일에 승인 내역 보관"}],
+        "components": [{"id":"review","name":"신청 검토","role":"승인·반려 처리"},{"id":"ledger","name":"대출 장부","role":"승인 내역 저장","technology":"관계형 DB","implementation":"SQLite 파일에 승인 내역 보관"}],
         "paths": [{"id":"write","title":"승인 기록","stages":[["review"],["ledger"]]}]
       },
-      "groups": [{"id":"leave","title":"휴가 처리","summary":"관리자가 신청을 검토하고 승인 내역을 장부에 남긴다.","flows":["review"],"highlights":["review.returned"]}],
+      "groups": [{"id":"loans","title":"도서 대출","summary":"관리자가 신청을 검토하고 승인 내역을 장부에 남긴다.","flows":["review"],"highlights":["review.returned"]}],
       "flows": [{
-        "id": "review", "title": "휴가 신청 검토",
+        "id": "review", "title": "도서 대출 신청 검토",
         "trigger": "관리자가 접수된 신청을 열 때",
         "activation": ["manual"],
-        "input": "휴가 기간과 신청 사유",
-        "steps": [{"id":"read","text":"잔여 일수와 신청 기간을 함께 표시"}],
+        "input": "대출할 도서와 이용자 정보",
+        "steps": [{"id":"read","text":"도서와 대출 가능 여부를 함께 표시"}],
         "routes": [{
           "id":"approved", "when":"승인하면",
-          "steps":[{"id":"record","text":"근태 장부에 기간 등록"}],
-          "outcome":"승인된 휴가가 근태 장부에 남는다.", "status":"implemented"
+          "steps":[{"id":"record","text":"대출 기록에 도서와 반납 기한 등록"}],
+          "outcome":"대출 기록에 도서와 반납 기한이 남는다.", "status":"implemented"
         },{
           "id":"returned", "when":"반려하면", "steps":[],
           "outcome":"신청자가 반려 사유를 확인할 수 있다.", "status":"implemented"
         }],
         "detail":"관리자 결정 전에는 신청이 대기 상태로 유지된다.",
-        "constraints":["잔여 일수는 신청자의 근태 기록을 기준으로 계산한다."]
+        "constraints":["대출 가능한 도서만 승인할 수 있다."]
       }]
     }
 
@@ -44,9 +44,9 @@ At least one flow and one route per flow. Flow and route step arrays can be empt
 When a trace reaches an outbound action but stops before a material external result, name the action and recipient in `outcome`. Set its own evidence status. Put the downstream effect that still needs checking in the optional `unverified_completion` text field. When the receiving path is in scope and traced through completion, state that observed result in `outcome`.
 
     {
-      "id":"request-open", "when":"원본 열기를 선택하면", "steps":[],
-      "outcome":"운영체제에 원본 문서 열기를 요청한다.", "status":"implemented",
-      "unverified_completion":"외부 앱에서 원본 문서가 실제로 열리는지"
+      "id":"request-print", "when":"시험 인쇄를 선택하면", "steps":[],
+      "outcome":"인쇄 대기열에 시험 페이지를 추가한다.", "status":"implemented",
+      "unverified_completion":"프린터에서 시험 페이지가 실제로 출력되는지"
     }
 
 Prefer a few short actions per route. Semantic comparison can use the trigger, input, common steps, conditions, branch actions, outcome and status separately. Write conditions and outcomes so each is intelligible outside the page. No HTML or Markdown in values.
@@ -73,8 +73,8 @@ List the referenced `routes` in execution order. Join two routes only when the f
 
 Put an `adoption` object on each selected scenario. Early version 5 reports can omit it. The skill's publish command requires it for newly drafted reports.
 
-    {"source":{"status":"implemented","text":"등록된 로컬 또는 공유 폴더의 문서"},
-     "conditions":[{"status":"implemented","text":"본문 검색 전에 대상 폴더를 새로 고침해 색인을 만든다."}]}
+    {"source":{"status":"implemented","text":"도서 목록에 등록된 자료"},
+     "conditions":[{"status":"implemented","text":"대출 가능한 책이 남아 있어야 승인할 수 있다."}]}
 
 `source` names a separate data source or supported input route. The scenario's `input` remains the value the user or caller supplies to start that case. Use `{"status":"not-applicable"}` for a case that has only its starting input. Each condition is a short statement about a change to the data, a necessary user action, or the result. Use an empty array when no material condition was found. When a material condition is known to matter but its details could not be verified, add it with status `unverified` and say what needs checking.
 
@@ -94,6 +94,6 @@ Set the optional `kind` on an action to `person` for a human or team and `tool` 
 
 ## Architecture
 
-Use a public role name and short technical responsibility. Use `technology` for a category such as 관계형 DB, 벡터 DB, 브라우저 저장소 or 임베딩. Keep SQLite, Qdrant and concrete model names in `implementation`. When an internal component has both fields, the diagram label comes from `technology`. If a named integration defines the work's input or destination, set `external: true` and keep its name in the diagram, such as GitHub, Outlook or Mattermost. Use `implementation` for the verified product, adapter and conditions. Alternatives need evidence of a working adapter or configuration.
+Use a public role name and short technical responsibility. Use `technology` for a category such as 관계형 DB, 벡터 DB, 브라우저 저장소 or 임베딩. Put concrete database and model names in `implementation`. When an internal component has both fields, the diagram label comes from `technology`. If a public integration defines the work's input or destination, set `external: true` and keep its name in the diagram. Use `implementation` for the verified product, adapter and conditions. Alternatives need evidence of a working adapter or configuration.
 
 Each path names one verified transfer or sequence, with parallel peers in one stage. Keep component labels readable at desktop width. Split a long exchange at an intermediate result, such as search candidates or retrieved evidence, and describe the repeated calls in the appendix. One-stage paths are valid for a single-component tool. An optional `architecture.note` records useful operating boundaries. Versions 1–4 can still be rendered. Versions 2–4 can still be published.
