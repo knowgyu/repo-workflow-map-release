@@ -55,11 +55,13 @@ Prefer a few short actions per route. Semantic comparison can use the trigger, i
 
 Use the cases selected in [case selection](cases.md).
 
-In `summary`, name the work someone uses the project for and the result it produces. For example, “회의 녹취를 받아 결정 사항과 담당자별 할 일을 정리한다.” Use concise Korean and name concrete objects, people, and actions. If the purpose is unclear, describe the verified work and its result.
+Write the main report in the style of concise Korean lecture notes. Use short phrases for case titles, starts, and diagram labels. Use plain declarative endings (`-한다`, `-이다`) for full sentences. Name the action and object directly, and keep conditions that change the result. For a case titled 「대출 신청 승인」, write 「관리자가 신청 열기」 as the start and 「대출 기록에 도서와 반납 기한을 남긴다.」 as the result.
 
-Supply at least one scenario. Put the principal scenario first. Set `appendix_only: true` on additional cases that go in the appendix and embedded model. The first scenario appears in the overview. A route can appear as the result of only one scenario. A scenario's `steps` describe one run from the initiating actor or event up to the action that produces the result. Include approvals, changes of responsibility, and transitions between automatic work and required manual action that affect completion. Leave other branches in the detailed flow.
+In `summary`, write one continuous Korean sentence that gives a new reader the project's main use. Use concrete nouns and actions. If the purpose is unclear, describe the verified work and its result.
 
-The use-case map shows each scenario and its final outcome. With a shared start, set `use_case_basis` to a short noun phrase for that input or condition. The renderer branches from it. For independent starts, omit it. The renderer draws one row per scenario with input, scenario title and final result. It reads the input from the first route's flow. Set the optional scenario `input` to a short phrase when that flow's input includes values from a different run or from later in the case. For example, a site crawl starts with a URL and scope. A separate status lookup starts with a job ID.
+Supply at least one scenario. Put the principal scenario first. List all scenario IDs once, in that order, in `use_case_groups` such as `[{"id":"loans","title":"도서 대출","cases":["book-checkout"]}]`. Keep the same Korean case title in the group and paths that explain it. A route can appear as the result of only one scenario. A scenario's `steps` describe one run from the initiating actor or event up to the action that produces the result. Include approvals, changes of responsibility, and transitions between automatic work and required manual action that affect completion.
+
+Set each scenario's `input` to a short Korean phrase describing what a user or caller does or supplies to start that run. The overview shows the case title, its start and its final result. If one use condition materially changes what the reader can do, set `overview_condition` to its zero-based index in `adoption.conditions`. The older `use_case_basis` and `appendix_only` layouts remain available for existing reports.
 
 Use the optional scenario `alternative_result` only when a second branch changes a core deliverable or its destination. Reference a distinct `flow.route` from the same flow as the final route. Keep it out of the scenario's `routes` and `preparation`. The renderer shows both results with their conditions and verification status. For example, work delivered on an integration branch may instead end with a pull request ready for review. Keep routine exceptions in the appendix.
 
@@ -97,3 +99,23 @@ Set the optional `kind` on an action to `person` for a human or team and `tool` 
 Use a public role name and short technical responsibility. Use `technology` for a category such as 관계형 DB, 벡터 DB, 브라우저 저장소 or 임베딩. Put concrete database and model names in `implementation`. When an internal component has both fields, the diagram label comes from `technology`. If a public integration defines the work's input or destination, set `external: true` and keep its name in the diagram. Use `implementation` for the verified product, adapter and conditions. Alternatives need evidence of a working adapter or configuration.
 
 Each path names one verified transfer or sequence, with parallel peers in one stage. Keep component labels readable at desktop width. Split a long exchange at an intermediate result, such as search candidates or retrieved evidence, and describe the repeated calls in the appendix. One-stage paths are valid for a single-component tool. An optional `architecture.note` records useful operating boundaries. Versions 1–4 can still be rendered. Versions 2–4 can still be published.
+
+Set `architecture.primary` to `{"case":"book-checkout","path":"write"}` using the first visible case and its actual path. Show that path first, then the verified paths that reveal a distinct intake, processing step, data source, store or destination. Keep separate preparation such as index construction separate from the request that reads it. Give the primary path a `transfers` array with one short label per pair of adjacent stages, or `[]` for one stage. Use transfer labels on additional paths when they help readers follow what moves. Name components by their responsibility. If the result goes back through an earlier component, use the path's optional `return` sentence to identify how the result reaches its recipient. Put implementation products and routine branches in the appendix.
+
+### Static system map
+
+Use `architecture.map` to draw a shared component once where actual paths join or branch. Keep the traced paths for narrower screens. Place callers, shared processing and stores on the canvas by their actual relationship. Use only short role names, one caption per node, and a label for each transfer. Draw a double-headed link only when both directions matter and its label makes them clear. Put a short return or fallback explanation in the architecture note when drawing an extra line would obscure the main path.
+
+```json
+{
+  "nodes": [
+    {"id":"review","at":[20,35],"caption":"대출 여부 확인"},
+    {"id":"ledger","at":[400,35],"caption":"대출 기록 보관"}
+  ],
+  "links": [
+    {"id":"record","from":"review","to":"ledger","from_side":"right","to_side":"left","label":"승인 내역","label_at":[298,57]}
+  ]
+}
+```
+
+Use component IDs and integer coordinates. Each node is 176 by 68. A link attaches six units outside each side at its midpoint. Use `from_offset` or `to_offset` to adjust its position along that side when needed. For bends, add `via: [[x,y],...]` in route order. `label_at` gives the centered text anchor and baseline. Use `both: true` for the reverse arrow. Inspect the rendered desktop map and shorten, separate or reroute labels and connections that touch other content.

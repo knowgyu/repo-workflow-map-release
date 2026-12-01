@@ -1,6 +1,8 @@
 # Entry points
 
-List runnable packages using manifests and entry points. Inspect registrations for screens, commands, jobs, subscriptions and operational controls. Take each mode from the immediate caller: `manual`, `startup`, `event`, `scheduled` or `internal`. Registering a listener at startup and handling its later event are separate starts.
+Identify the runnable apps, services, libraries and command families from manifests and entry points. For each, check the default use, primary navigation or command list, and registered interfaces other users or tools can call. Use the actual caller to establish availability. Treat the README and tests as leads to investigate. In a large repository, finish the starts for each runnable surface before ranking the project's cases.
+
+Inspect registrations for screens, commands, jobs, subscriptions and operational controls. Take each mode from the immediate caller: `manual`, `startup`, `event`, `scheduled` or `internal`. Registering a listener at startup and handling its later event are separate starts.
 
 Write UTF-8 `inventory.json` in the private working directory. Use distinct lowercase ASCII IDs and shareable action descriptions.
 

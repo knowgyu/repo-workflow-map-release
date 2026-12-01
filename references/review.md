@@ -2,11 +2,11 @@
 
 Ask a fresh reviewer. Give them the repository scope and any explicit user priority first. Pass the draft only after they record their findings. When delegation is unavailable, set the draft aside and record findings on a second source pass before reopening it.
 
-1. **Read the source.** Start with the usual entry and work backward from the displayed, sent or saved result to its active caller. Record the main result, other results that matter on their own, and any preparation that runs separately. Follow the deciding input to its source and the operation that ultimately accepts or rejects it. Check who acts, what changes hands, and when. For example, when an upload form shows a file limit, check the handler that decides which uploads to accept.
-2. **Compare the draft.** Apply [case selection](cases.md) to the findings. Check the order of the visible cases, then the result and adoption facts of each case, including the appendix. For an outbound action, check the action and [external completion](format.md#external-completion) separately. Check material conditions wherever they appear, including the detailed flows. If who acts or receives the result is important, apply the [role diagram rules](format.md#role-diagram) to one traced case. Check that separate preparation stays separate from each use of the result. Record the case chosen for the diagram or the reason a separate diagram adds no useful information.
-3. **Revise and recheck.** Give the writer the expected result or condition and where the report differs. Recheck the changed claims and any other sections that use them. For a material condition the source cannot establish, mark the fact `unverified` and state what needs checking. Finish when the overview order and diagram choice match the reviewed draft, every case's result and adoption are covered, and no consequential error remains. Keep source paths, snippets and private identifiers out of the notes.
+1. **Read the source.** Before reading the draft, walk the runnable surfaces and work backward from their displayed, sent, returned or saved results. Record independently useful results and names of any surfaces where evidence stops. Follow the deciding input to its source and the operation that accepts or rejects it. Note separately what prepares the data or follows a completed result.
+2. **Compare the draft.** Check which verified results are absent from the overview and which were mapped to a supporting role. Check the order, start, result and adoption facts of each case. Walk the first case through each component, labeled handoff and return shown in the architecture. Check other drawn paths for distinct intake, preparation, processing, storage or delivery, and note any missing path that would obscure a visible case. For an outbound action, check [external completion](format.md#external-completion). Apply the [role diagram rules](format.md#role-diagram) where a handoff changes who acts or receives the result.
+3. **Revise and recheck.** Give the writer the expected result or condition and where the report differs. Recheck the changed claims and any other sections that use them. If the report uses a static system map, inspect its shared nodes and branches against the traced paths and check its reading order, arrow direction and label clearance at desktop width. For a material condition the source cannot establish, mark the fact `unverified`. Finish when the overview order and diagram choice match the reviewed draft, every case's result and adoption are covered, and no consequential error remains. Keep source paths, snippets and private identifiers out of the notes.
 
-Save the review as UTF-8 `review.json`. List visible case IDs in `overview` in the order they should appear. Set `handoff.case` to the diagram's case ID, or `null` for a report without a separate role diagram. Write one `cases` row per scenario. Use `result` for the observed outcome and `adoption` for the data source and conditions that affect use, including any unverified facts. Put cross-case checks in `checks` when useful. Use `needs-change` for a consequential gap and `covered` when the draft matches the review.
+Save the review as UTF-8 `review.json`. List visible case IDs in `overview` in their display order. Set `handoff.case` to the role diagram's case ID, or `null` when there is no role diagram. Write one `cases` row per scenario. Use `result` for the observed outcome and `adoption` for the data source and conditions that affect use. In `checks`, record `result-coverage` with the independent search for omitted results and `architecture-path` with what the first case passes between its components. Use `needs-change` for a consequential gap and `covered` when the draft matches the review.
 
     {
       "model_sha256": "<SHA-256 of the reviewed model.json bytes, lowercase>",
@@ -18,11 +18,14 @@ Save the review as UTF-8 `review.json`. List visible case IDs in `overview` in t
         "adoption":"내려받은 지도 데이터를 사용한다. 오프라인에서 길을 찾으려면 해당 지역 지도가 필요하다.",
         "status":"covered"
       }],
-      "checks": []
+      "checks": [
+        {"id":"result-coverage","finding":"길 찾기 화면과 경로 저장 동작의 결과를 대조했다.","status":"covered"},
+        {"id":"architecture-path","finding":"지도 화면이 출발지와 목적지를 보내면 경로 계산 결과가 화면으로 돌아온다.","status":"covered"}
+      ]
     }
 
 Compute the digest after reviewing the final file:
 
     python -c "from hashlib import sha256; from pathlib import Path; print(sha256(Path('model.json').read_bytes()).hexdigest())"
 
-`--require-case-review` checks coverage, the overview order, diagram presence, the digest and pending corrections. The reviewer verifies factual meaning. The review stays in the temporary directory.
+`--require-overview` checks the result mapping, case coverage, overview order, diagram presence, digest and pending corrections. The reviewer verifies factual meaning and independently looks for omitted work. Keep the review in the temporary directory.

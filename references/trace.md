@@ -1,7 +1,7 @@
 # Source tracing
 
 1. **Trace each start.** Follow the caller to the last observable result. Across repositories, check the outgoing operation and data against the receiving path. If inspection stops at an outbound handoff, record the transfer and where the trace stopped. Check effective configuration defaults and inputs that change the outcome, destination or next actor. For classification, trace the decision through later policy checks to its final effect. Name the input attribute and value that trigger human review. For verification, record the values and pass condition. Write each finding in `audit.json`. Use `merged` for a shared reported flow or `unresolved` where tracing stops.
-2. **Trace results back to starts.** Look for state writes and deletes, messages, exports, generated files and displayed or returned results. Inspect settings and maintenance controls that reset state, independently runnable utilities and implementations chosen by configuration. Link each consequential result to its start IDs in `checks` and add newly found callers to `discovered`. Read the source again if the paths disagree.
+2. **Trace results back to starts.** For each runnable surface, look for displayed or returned results, previews, exports, messages and persistent changes. Inspect independently runnable utilities and implementations chosen by configuration. Link each consequential result to its start IDs in `checks` and add newly found callers to `discovered`. Read the source again if the paths disagree.
 3. **Check coverage.** Run `python scripts/trace.py audit inventory.json audit.json`. Continue when every listed or discovered start has a result or a recorded reason for stopping and the check passes.
 
 ## Private working files
@@ -24,3 +24,5 @@ Maintain the audit incrementally. A finding is a short account of an observed re
     }
 
 Use an empty `discovered` list when no extra starts emerge. For a project without writes, trace a displayed or returned value back to its caller. A distinct result may be reached from several starts. Include each traced or merged start in at least one result-side check. Every record matches a start in the initial or discovered list. A start may map to several flows if the same caller reaches them. A flow's activation values must equal the modes of the starts that reach it. Pick the mode from the actual entry path: `manual`, `startup`, `event`, `scheduled` or `internal`. Use domain descriptions without source excerpts, file names or line numbers.
+
+After [case selection](cases.md), add `report: {"case":"case-id","route":"flow.result"}` to every check that describes an independently useful result. Use `report: {"reason":"reason in plain language"}` for a prerequisite, a continuation or an operational result. State what was unverified when that is why a result could not be included. Each displayed result, including an alternate outcome, must link to a check whose starts trace to that result.

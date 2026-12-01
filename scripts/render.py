@@ -13,6 +13,7 @@ ACTIVATION = {
     "scheduled": "예약 실행", "internal": "다른 작업에서 호출",
 }
 DATABASE_PRODUCTS = re.compile(r"\b(?:SQLite|PostgreSQL|Postgres|MongoDB|Qdrant)\b", re.IGNORECASE)
+MAP_NODE_WIDTH, MAP_NODE_HEIGHT, MAP_GAP = 176, 68, 6
 
 
 def fields(obj, required, at, optional=()):
@@ -61,8 +62,8 @@ def validate(model):
         required += ("architecture", "groups") if grouped else ("architecture",)
         if version >= 4:
             required += ("scenarios",)
-        fields(model, required, "model", ("use_case_basis", "work_handoff") if version >= 5 else ())
-        validate_architecture(model["architecture"], grouped)
+        fields(model, required, "model", ("use_case_basis", "work_handoff", "use_case_groups") if version >= 5 else ())
+        validate_architecture(model["architecture"], grouped, overview="use_case_groups" in model)
     else:
         fields(model, required, "model", ("example",))
     strings(model, ("project", "summary"), "model")
@@ -101,6 +102,8 @@ def validate(model):
         validate_groups(model)
     if version >= 4:
         validate_scenarios(model)
+    if "use_case_groups" in model:
+        validate_use_case_groups(model)
     if "example" in model:
         example = model["example"]
         fields(example, ("request", "flow", "route", "sources"), "example")
@@ -176,7 +179,7 @@ def route_index(model):
 def validate_scenarios(model):
     routes = route_index(model)
     with_map = model["version"] >= 5
-    optional = ("preparation", "input", "alternative_result", "appendix_only", "adoption") if with_map else ()
+    optional = ("preparation", "input", "alternative_result", "appendix_only", "adoption", "overview_condition") if with_map else ()
     claimed_results = set()
     for index, (scenario, at) in enumerate(members(model, "scenarios", "model")):
         fields(scenario, ("id", "title", "steps", "routes"), at, optional)
@@ -190,6 +193,11 @@ def validate_scenarios(model):
                 raise ValueError(f"{at}.appendix_only: the first case must appear in the overview")
         if "adoption" in scenario:
             validate_adoption(scenario["adoption"], f"{at}.adoption")
+        if "overview_condition" in scenario:
+            condition = scenario["overview_condition"]
+            conditions = scenario.get("adoption", {}).get("conditions", [])
+            if type(condition) is not int or not 0 <= condition < len(conditions):
+                raise ValueError(f"{at}.overview_condition: select an adoption condition by its zero-based index")
         steps = scenario["steps"]
         if not isinstance(steps, list) or not steps or not all(isinstance(step, str) and step.strip() for step in steps):
             raise ValueError(f"{at}.steps: expected nonempty text entries")
@@ -221,6 +229,23 @@ def validate_scenarios(model):
                 if (ref in scenario["routes"] or ref == scenario.get("alternative_result")
                         or routes[ref]["status"] != "implemented"):
                     raise ValueError(f"{loc}.routes: expected a separate, confirmed route ({ref})")
+
+
+def validate_use_case_groups(model):
+    cases = [case["id"] for case in model["scenarios"]]
+    ordered = []
+    for group, at in members(model, "use_case_groups", "model"):
+        fields(group, ("id", "title", "cases"), at)
+        strings(group, ("title",), at)
+        references(group["cases"], cases, f"{at}.cases")
+        ordered.extend(group["cases"])
+    if ordered != cases:
+        raise ValueError("use_case_groups: include every case once in scenario order")
+    for case in model["scenarios"]:
+        if not case.get("input") or case.get("appendix_only"):
+            raise ValueError(f'Case {case["id"]}: grouped reports require a visible case with a starting input')
+    if model["architecture"]["primary"]["case"] != cases[0]:
+        raise ValueError("architecture.primary.case: select the first use case")
 
 
 def validate_adoption(adoption, at):
@@ -265,8 +290,9 @@ def validate_groups(model):
         raise ValueError("groups: every flow needs a group")
 
 
-def validate_architecture(arch, current=False):
-    fields(arch, ("components", "paths"), "architecture", ("note",))
+def validate_architecture(arch, current=False, *, overview=False):
+    required = ("components", "paths", "primary") if overview else ("components", "paths")
+    fields(arch, required, "architecture", ("note", "map") if overview else ("note",))
     if "note" in arch:
         strings(arch, ("note",), "architecture")
     nodes = set()
@@ -278,12 +304,13 @@ def validate_architecture(arch, current=False):
             raise ValueError(f"{at}.external: expected true or false")
         if not node.get("external") and current:
             label = node.get("technology", node["name"]) if "implementation" in node else node["name"]
-            if DATABASE_PRODUCTS.search(label) or DATABASE_PRODUCTS.search(node.get("technology", "")):
+            if (DATABASE_PRODUCTS.search(label) or DATABASE_PRODUCTS.search(node.get("technology", ""))
+                    or (overview and DATABASE_PRODUCTS.search(node["name"]))):
                 raise ValueError(f"{at}: use the database category in the diagram and put the product in implementation")
         nodes.add(node["id"])
     used = set()
     for path, at in members(arch, "paths", "architecture"):
-        fields(path, ("id", "title", "stages"), at)
+        fields(path, ("id", "title", "stages"), at, ("transfers", "return") if overview else ())
         strings(path, ("title",), at)
         stages = path["stages"]
         if not isinstance(stages, list) or not stages:
@@ -294,8 +321,122 @@ def validate_architecture(arch, current=False):
             if len(stage) != len(set(stage)):
                 raise ValueError(f"{at}: repeated component in one stage")
             used.update(stage)
+        if "transfers" in path:
+            transfers = path["transfers"]
+            if (not isinstance(transfers, list) or len(transfers) != len(stages) - 1
+                    or not all(isinstance(label, str) and label.strip() for label in transfers)):
+                raise ValueError(f"{at}.transfers: describe each handoff between adjacent stages")
+        if "return" in path:
+            strings(path, ("return",), at)
     if used != nodes:
         raise ValueError("architecture: each component needs a path")
+    if overview:
+        primary = arch["primary"]
+        fields(primary, ("case", "path"), "architecture.primary")
+        strings(primary, ("case", "path"), "architecture.primary")
+        paths = {path["id"]: path for path in arch["paths"]}
+        if primary["path"] not in paths or "transfers" not in paths[primary["path"]]:
+            raise ValueError("architecture.primary.path: select a path with explicit transfers")
+    if "map" in arch:
+        validate_system_map(arch["map"], nodes)
+
+
+def map_point(point, at):
+    if not isinstance(point, list) or len(point) != 2 or not all(type(n) is int and 0 <= n <= 1100 for n in point):
+        raise ValueError(f"{at}: expected two nonnegative map coordinates up to 1100")
+    return tuple(point)
+
+
+def map_anchor(position, side, offset, at):
+    x, y = position
+    w, h, gap = MAP_NODE_WIDTH, MAP_NODE_HEIGHT, MAP_GAP
+    limit = h // 2 if side in ("left", "right") else w // 2
+    if type(offset) is not int or abs(offset) > limit - gap:
+        raise ValueError(f"{at}: port offset exceeds its node side")
+    anchors = {"left": (x - gap, y + h // 2 + offset), "right": (x + w + gap, y + h // 2 + offset),
+               "top": (x + w // 2 + offset, y - gap), "bottom": (x + w // 2 + offset, y + h + gap)}
+    if not isinstance(side, str) or side not in anchors:
+        raise ValueError(f"{at}: use left, right, top or bottom")
+    return anchors[side]
+
+
+def map_vertices(link, positions, at):
+    points = []
+    for key in ("from", "to"):
+        target = link[key]
+        if not isinstance(target, str) or target not in positions:
+            raise ValueError(f"{at}.{key}: select a node in the map")
+        points.append(map_anchor(positions[target], link[f"{key}_side"], link.get(f"{key}_offset", 0), f"{at}.{key}"))
+    vias = link.get("via", [])
+    if not isinstance(vias, list):
+        raise ValueError(f"{at}.via: expected a list of bend coordinates")
+    return [points[0], *(map_point(point, f"{at}.via") for point in vias), points[1]]
+
+
+def validate_system_map(diagram, components):
+    fields(diagram, ("nodes", "links"), "architecture.map")
+    positions = {}
+    for node, at in members(diagram, "nodes", "architecture.map"):
+        fields(node, ("id", "at", "caption"), at)
+        strings(node, ("caption",), at)
+        if node["id"] not in components:
+            raise ValueError(f"{at}.id: select an architecture component")
+        x, y = map_point(node["at"], f"{at}.at")
+        if any(abs(x - a) < MAP_NODE_WIDTH + MAP_GAP and abs(y - b) < MAP_NODE_HEIGHT + MAP_GAP
+               for a, b in positions.values()):
+            raise ValueError(f"{at}.at: nodes overlap or have insufficient clearance")
+        positions[node["id"]] = (x, y)
+    for link, at in members(diagram, "links", "architecture.map"):
+        fields(link, ("id", "from", "to", "from_side", "to_side", "label", "label_at"), at,
+               ("from_offset", "to_offset", "via", "both"))
+        strings(link, ("label", "from", "to"), at)
+        if link["from"] == link["to"] or type(link.get("both", False)) is not bool:
+            raise ValueError(f"{at}: use different nodes and a boolean for the reverse arrow")
+        map_point(link["label_at"], f"{at}.label_at")
+        points = map_vertices(link, positions, at)
+        for (x1, y1), (x2, y2) in zip(points, points[1:]):
+            if (x1 == x2) == (y1 == y2):
+                raise ValueError(f"{at}: use a nonzero vertical or horizontal segment")
+            for a, b in positions.values():
+                if (max(x1, x2) >= a and min(x1, x2) <= a + MAP_NODE_WIDTH
+                        and max(y1, y2) >= b and min(y1, y2) <= b + MAP_NODE_HEIGHT):
+                    raise ValueError(f"{at}: a connection runs through a node")
+
+
+def render_system_map(diagram, components):
+    positions = {node["id"]: tuple(node["at"]) for node in diagram["nodes"]}
+    bounds = [(x + MAP_NODE_WIDTH, y + MAP_NODE_HEIGHT) for x, y in positions.values()]
+    wires, labels, summaries = [], [], []
+    for link in diagram["links"]:
+        points = map_vertices(link, positions, "architecture.map")
+        coords = " ".join(f"{x},{y}" for x, y in points)
+        start = ' marker-start="url(#system-arrow)"' if link.get("both") else ""
+        wires.append(f'<polyline points="{coords}" marker-end="url(#system-arrow)"{start}/>')
+        x, y = link["label_at"]
+        bounds.extend([*points, (x + 12, y)])
+        labels.append(f'<text x="{x}" y="{y}">{escape(link["label"])}</text>')
+        names = (components[link[key]]["name"] for key in ("from", "to"))
+        summaries.append(f'{"와 ".join(names)}: {link["label"]}')
+    cards = []
+    for node in diagram["nodes"]:
+        component = components[node["id"]]
+        x, y = node["at"]
+        style = " system-map-external" if component.get("external") else ""
+        cards.append(f'<g class="system-map-node{style}" transform="translate({x} {y})">'
+                     f'<rect width="{MAP_NODE_WIDTH}" height="{MAP_NODE_HEIGHT}" rx="8"/>'
+                     f'<text x="14" y="29">{escape(component["name"])}</text>'
+                     f'<text class="system-map-caption" x="14" y="51">{escape(node["caption"])}</text></g>')
+    width = max(x for x, _ in bounds) + 24
+    height = max(y for _, y in bounds) + 24
+    description = escape(". ".join(summaries))
+    return (f'<div class="system-map-frame"><svg class="system-map-svg" viewBox="0 0 {width} {height}" '
+            f'role="img" aria-labelledby="system-map-title system-map-desc" xmlns="http://www.w3.org/2000/svg">'
+            f'<title id="system-map-title">시스템 구성요소의 연결</title><desc id="system-map-desc">{description}</desc>'
+            '<defs><marker id="system-arrow" markerWidth="9" markerHeight="10" refX="7" refY="5" '
+            'orient="auto-start-reverse" markerUnits="userSpaceOnUse">'
+            '<path d="M1 1L7 5 1 9" fill="none" stroke="currentColor" stroke-width="1.3"/></marker></defs>'
+            f'<g class="system-map-edges">{"".join(wires)}</g>'
+            f'<g class="system-map-labels">{"".join(labels)}</g>{"".join(cards)}</svg></div>')
 
 
 def render_architecture(model):
@@ -303,18 +444,46 @@ def render_architecture(model):
     if not arch:
         return ""
     nodes = {node["id"]: node for node in arch["components"]}
-    rows = []
-    for path in arch["paths"]:
-        stages = []
-        for stage in path["stages"]:
-            labels = "".join(render_component(nodes[n]) for n in stage)
-            stages.append(f'<li>{labels}</li>')
-        rows.append(f'<div class="lane"><h3>{escape(path["title"])}</h3>'
-                    f'<ol class="stages">{"".join(stages)}</ol></div>')
     note = f'<p class="arch-note">{escape(arch["note"])}</p>' if "note" in arch else ""
+    if "map" in arch:
+        fallback = render_architecture_lanes(arch["paths"], nodes)
+        return ('<section class="architecture" aria-labelledby="architecture-title">'
+                '<h2 id="architecture-title">시스템 구성</h2>'
+                f'{render_system_map(arch["map"], nodes)}'
+                f'<div class="system-map-fallback">{fallback}</div>{note}</section>')
+    if "primary" in arch:
+        path = next(path for path in arch["paths"] if path["id"] == arch["primary"]["path"])
+        title = escape(model["scenarios"][0]["title"])
+        related = render_architecture_lanes([other for other in arch["paths"] if other is not path], nodes)
+        handoff = render_work_handoff(model["work_handoff"]) if "work_handoff" in model else ""
+        return ('<section class="architecture overview-architecture" aria-labelledby="architecture-title">'
+                f'<div class="architecture-heading"><h2 id="architecture-title">시스템 구성</h2><p>{title}</p></div>'
+                f'{render_architecture_path(path, nodes)}{related}{note}{handoff}</section>')
+    rows = render_architecture_lanes(arch["paths"], nodes)
     implementations = render_implementations(arch["components"]) if model["version"] < 5 else ""
     impl = f'<details class="implementation"><summary>현재 구현</summary>{implementations}</details>' if implementations else ""
-    return '<section class="architecture"><h2>시스템 구성</h2>' + "".join(rows) + note + impl + '</section>'
+    return '<section class="architecture"><h2>시스템 구성</h2>' + rows + note + impl + '</section>'
+
+
+def render_architecture_lanes(paths, nodes):
+    return "".join(f'<div class="lane"><h3>{escape(path["title"])}</h3>{render_architecture_path(path, nodes)}</div>'
+                   for path in paths)
+
+
+def render_architecture_path(path, nodes):
+    transfers = path.get("transfers")
+    if transfers is None:
+        stages = "".join('<li>' + "".join(render_component(nodes[n]) for n in stage) + '</li>'
+                         for stage in path["stages"])
+        return f'<ol class="stages">{stages}</ol>'
+    route = []
+    for index, stage in enumerate(path["stages"]):
+        if index:
+            route.append(f'<span class="architecture-transfer">{escape(transfers[index - 1])}</span>')
+        labels = "".join(render_component(nodes[n], role_name=True) for n in stage)
+        route.append(f'<div class="architecture-stage">{labels}</div>')
+    returned = f'<p class="architecture-return">{escape(path["return"])}</p>' if "return" in path else ""
+    return f'<div class="architecture-route">{"".join(route)}</div>' + returned
 
 
 def render_implementations(components):
@@ -325,11 +494,11 @@ def render_implementations(components):
     return f'<dl>{rows}</dl>' if rows else ""
 
 
-def render_component(node):
-    internal = "implementation" in node and not node.get("external")
+def render_component(node, *, role_name=False):
+    internal = not role_name and "implementation" in node and not node.get("external")
     label = node.get("technology", node["name"]) if internal else node["name"]
     style = ' class="technology"' if internal and "technology" in node else ""
-    category = node.get("technology") if not internal else None
+    category = node.get("technology") if not role_name and not internal else None
     technology = f'<span class="technology">{escape(category)}</span>' if category else ""
     external = " component-external" if node.get("external") else ""
     return (f'<span class="component{external}"><b{style}>{escape(label)}</b>{technology}'
@@ -436,6 +605,26 @@ def render_use_cases(model, routes):
     return f'<div class="use-case-map has-basis">{root}<ul class="use-case-list">{cases}</ul></div>'
 
 
+def render_grouped_use_cases(model, routes):
+    scenarios = {case["id"]: case for case in model["scenarios"]}
+    groups = []
+    for group in model["use_case_groups"]:
+        rows = []
+        for case_id in group["cases"]:
+            case = scenarios[case_id]
+            condition = ""
+            if "overview_condition" in case:
+                fact = case["adoption"]["conditions"][case["overview_condition"]]
+                qualifier = f' <small>{STATUS[fact["status"]]}</small>' if fact["status"] != "implemented" else ""
+                condition = f'<p class="case-condition">{escape(fact["text"])}{qualifier}</p>'
+            rows.append(f'<li><h4>{escape(case["title"])}</h4><dl>'
+                        f'<dt>시작</dt><dd>{escape(case["input"])}</dd>'
+                        f'<dt>결과</dt><dd>{render_case_results(case, routes)}</dd></dl>{condition}</li>')
+        groups.append(f'<section class="purpose-group"><h3>{escape(group["title"])}</h3>'
+                      f'<ul>{"".join(rows)}</ul></section>')
+    return f'<div class="purpose-map">{"".join(groups)}</div>'
+
+
 def render_preparation(preparation, titles):
     activities = dict.fromkeys(titles[ref.split(".")[0]] for ref in preparation["routes"])
     rows = "".join(f'<li>{escape(title)}</li>' for title in activities)
@@ -465,6 +654,10 @@ def render_adoption(adoption):
 
 
 def render_overview(model, routes):
+    if "use_case_groups" in model:
+        return ('<section class="scenarios" aria-labelledby="scenarios-title">'
+                '<h2 id="scenarios-title">유즈케이스</h2>'
+                f'{render_grouped_use_cases(model, routes)}</section>')
     return ('<section class="scenarios" aria-labelledby="scenarios-title">'
             '<h2 id="scenarios-title">주요 활용 사례</h2>'
             f'{render_use_cases(model, routes)}</section>')
@@ -575,7 +768,9 @@ def render(model):
     title = escape(model["project"])
     routes = route_index(model)
     scenarios = ""
-    handoff = render_work_handoff(model["work_handoff"]) if "work_handoff" in model else ""
+    grouped_overview = "use_case_groups" in model
+    handoff = render_work_handoff(model["work_handoff"]) if "work_handoff" in model and not grouped_overview else ""
+    summary_style = ' class="summary summary-wide"' if grouped_overview else ' class="summary"'
     if model["version"] >= 5:
         scenarios = render_overview(model, routes)
         content = render_appendix(model)
@@ -589,7 +784,7 @@ def render(model):
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title><style>{font_css}\n{style}</style></head>
 <body><main><header><h1>{title}</h1>
-<p class="summary">{escape(model['summary'])}</p></header>{scenarios}{handoff}{render_architecture(model)}
+<p{summary_style}>{escape(model['summary'])}</p></header>{scenarios}{handoff}{render_architecture(model)}
 {content}</main>
 <!-- {license_text} -->
 <script id="workflow-model" type="application/json">{payload}</script>

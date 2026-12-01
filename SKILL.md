@@ -10,10 +10,10 @@ Explain the project's behavior from its normal entry points and the results they
 Open each linked procedure when its step starts. Resolve script paths from this skill's directory.
 
 1. **Set the scope.** Read [scope selection](references/scope.md). Continue when the local Git roots and a private working directory are ready.
-2. **List the starts.** Read [entry points](references/inventory.md). Write and validate `inventory.json` before tracing.
+2. **List the starts.** Read [entry points](references/inventory.md). Map the runnable user surfaces and write and validate `inventory.json` before tracing.
 3. **Trace the results.** Read [source tracing](references/trace.md). Continue after the forward and reverse traces pass the `audit.json` check.
-4. **Choose the cases.** Read [case selection](references/cases.md). Select the main cases and the additional results a reader could use on their own. Verify the data source and conditions that change what the user does or gets.
-5. **Write the model.** Read [the report format](references/format.md). Write `model.json` with both sets of cases and their adoption facts. Use the [role diagram rules](references/format.md#role-diagram) when who decides, acts, or receives the result matters.
-6. **Review and revise.** Follow [source review](references/review.md). Confirm the overview, each case and any role diagram against the source before completing `review.json` for the final model.
+4. **Account for the results.** Read [case selection](references/cases.md). Group independently useful results by user purpose and reconcile each result-side check with a case or its supporting role.
+5. **Write the model.** Read [the report format](references/format.md). Write the one-sentence introduction, purpose groups, and traced system paths in `model.json`. Use the [system map](references/format.md#static-system-map) for materially different branches or shared components.
+6. **Review and revise.** Follow [source review](references/review.md). Search independently for missing results and verify the representative system path before completing `review.json`.
 7. **Resolve any remaining user decisions.** Read [final confirmation](references/confirm.md). Ask only about answers that would change the report. Continue directly to publishing when the report is clear.
-8. **Publish.** Run `python scripts/trace.py publish inventory.json audit.json model.json OUTPUT.html --review review.json --require-adoption --require-case-review`. Resolve failed checks, then open the HTML and verify the Korean text in the overview, diagrams and appendix. Deliver only the HTML.
+8. **Publish.** Run `python scripts/trace.py publish inventory.json audit.json model.json OUTPUT.html --review review.json --require-overview`. Resolve failed checks. With the appendix closed, check the introduction, use cases and diagram labels against the [first-screen writing rules](references/format.md#first-screen). If the text changes, recheck its facts, update the review digest and publish again. Deliver only the HTML.

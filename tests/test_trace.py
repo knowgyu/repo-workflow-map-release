@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from render import render, validate
-from trace import check_audit, reconcile
+from trace import check_audit, check_review, reconcile
 
 
 class WorkflowReportTest(unittest.TestCase):
@@ -122,6 +122,94 @@ class WorkflowReportTest(unittest.TestCase):
         self.inventory["starts"].append({"id": "export", "action": "내역 저장", "mode": "manual"})
         with self.assertRaisesRegex(ValueError, "Unprocessed starts: .*export"):
             check_audit(self.inventory, self.audit, require_mode=True)
+
+    def grouped_overview(self):
+        main = self.model["scenarios"][0]
+        adoption = {"source": {"status": "not-applicable"}, "conditions": [
+            {"status": "implemented", "text": "대출 가능한 도서만 승인할 수 있다."},
+        ]}
+        main.update(input="신청서 선택", adoption=adoption, overview_condition=0)
+        self.model["scenarios"].append({
+            "id": "read-decision", "title": "대출 반려 사유 확인", "input": "처리된 신청 선택",
+            "steps": ["반려 사유를 연다."], "routes": ["review.returned"], "adoption": adoption,
+        })
+        self.model["use_case_groups"] = [
+            {"id": "loans", "title": "대출 신청", "cases": [main["id"], "read-decision"]},
+        ]
+        architecture = self.model["architecture"]
+        architecture["primary"] = {"case": main["id"], "path": "write"}
+        architecture["paths"][0]["transfers"] = ["대출 내역"]
+        architecture["paths"].append({"id": "lookup", "title": "처리 결과 조회", "stages": [["ledger"], ["review"]],
+                                      "transfers": ["신청 기록"], "return": "반려 사유를 화면에 표시한다."})
+        self.audit["checks"][0]["report"] = {"case": main["id"], "route": "review.approved"}
+        self.audit["checks"].append({
+            "id": "notice", "result": "반려 사유 표시", "starts": ["review"],
+            "report": {"case": "read-decision", "route": "review.returned"},
+        })
+
+    def test_grouped_overview_shows_each_case_and_the_representative_path(self):
+        self.grouped_overview()
+        reconcile(self.inventory, self.audit, self.model, require_overview=True)
+        main = render(self.model).split('<details class="report-appendix">', 1)[0]
+        for text in (">유즈케이스</h2>", "신청서 선택", "대출 반려 사유 확인", "대출 가능한 도서만 승인할 수 있다.",
+                     'class="architecture-transfer">대출 내역', "시스템 구성", "처리 결과 조회", "신청 기록"):
+            self.assertIn(text, main)
+        self.model["scenarios"][1]["appendix_only"] = True
+        with self.assertRaisesRegex(ValueError, "require a visible case"):
+            validate(self.model)
+
+    def test_grouped_publication_rejects_unaccounted_and_mislabeled_results(self):
+        self.grouped_overview()
+        check = self.audit["checks"][1]
+        correct = check.pop("report")
+        with self.assertRaisesRegex(ValueError, r"checks\[1\].report"):
+            reconcile(self.inventory, self.audit, self.model, require_overview=True)
+
+        check["report"] = {"reason": "별도 결과 없음"}
+        with self.assertRaisesRegex(ValueError, "Use cases without a result-side check: read-decision"):
+            reconcile(self.inventory, self.audit, self.model, require_overview=True)
+
+        check["report"] = {**correct, "route": "review.approved"}
+        with self.assertRaisesRegex(ValueError, "reference a case result traced"):
+            reconcile(self.inventory, self.audit, self.model, require_overview=True)
+
+    def test_grouped_review_requires_discovery_and_architecture_findings(self):
+        self.grouped_overview()
+        model_bytes = json.dumps(self.model).encode()
+        ids = [case["id"] for case in self.model["scenarios"]]
+        review = {
+            "model_sha256": sha256(model_bytes).hexdigest(), "overview": ids,
+            "handoff": {"case": None, "finding": "사례와 대출 기록을 보여준다."},
+            "cases": [{"id": case, "result": "결과 확인", "adoption": "입력 확인", "status": "covered"}
+                      for case in ids],
+            "checks": [{"id": "result-coverage", "finding": "대출과 반려 사유 표시를 확인했다.", "status": "covered"}],
+        }
+        with self.assertRaisesRegex(ValueError, "architecture-path"):
+            check_review(review, model_bytes, self.model, require_overview=True)
+        review["checks"].append({"id": "architecture-path", "finding": "승인 내역이 대출 기록으로 전달된다.",
+                                 "status": "covered"})
+        check_review(review, model_bytes, self.model, require_overview=True)
+
+    def test_static_map_renders_referenced_components_and_rejects_crossing_a_node(self):
+        self.grouped_overview()
+        arch = self.model["architecture"]
+        arch["map"] = {
+            "nodes": [{"id": "review", "at": [20, 35], "caption": "대출 여부 확인"},
+                      {"id": "ledger", "at": [480, 35], "caption": "대출 기록 보관"}],
+            "links": [{"id": "record", "from": "review", "to": "ledger", "from_side": "right",
+                       "to_side": "left", "label_at": [335, 58], "label": "승인 내역", "both": True}],
+        }
+        validate(self.model)
+        page = render(self.model)
+        diagram = page.split('<svg class="system-map-svg"', 1)[1].split("</svg>", 1)[0]
+        self.assertIn("대출 기록 보관", diagram)
+        self.assertIn('marker-start="url(#system-arrow)"', diagram)
+
+        arch["components"].append({"id": "notifier", "name": "알림", "role": "대출 결과 알림"})
+        arch["paths"].append({"id": "notice", "title": "알림", "stages": [["notifier"]]})
+        arch["map"]["nodes"].append({"id": "notifier", "at": [230, 35], "caption": "대출 결과 알림"})
+        with self.assertRaisesRegex(ValueError, "connection runs through a node"):
+            validate(self.model)
 
     def test_appendix_case_and_its_adoption_facts_are_included_for_comparison(self):
         self.model["scenarios"][0]["adoption"] = {"source": {"status": "not-applicable"}, "conditions": []}

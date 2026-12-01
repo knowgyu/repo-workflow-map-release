@@ -33,8 +33,8 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_keys)
 
 
-def check_review(review, model_bytes, model, *, require_cases=False):
-    case_review = require_cases or (isinstance(review, dict) and "cases" in review)
+def check_review(review, model_bytes, model, *, require_cases=False, require_overview=False):
+    case_review = require_cases or require_overview or (isinstance(review, dict) and "cases" in review)
     if case_review:
         fields(review, ("model_sha256", "overview", "handoff", "cases", "checks"), "review")
     else:
@@ -43,13 +43,19 @@ def check_review(review, model_bytes, model, *, require_cases=False):
         raise ValueError("Review does not match this model")
 
     pending = []
+    check_ids = set()
     for row, loc in members(review, "checks", "review", allow_empty=case_review):
         fields(row, ("id", "finding", "status"), loc)
         strings(row, ("finding",), loc)
+        check_ids.add(row["id"])
         if row["status"] not in ("covered", "needs-change"):
             raise ValueError(f"{loc}.status: expected covered or needs-change")
         if row["status"] == "needs-change":
             pending.append(row["id"])
+    if require_overview:
+        missing = {"result-coverage", "architecture-path"} - check_ids
+        if missing:
+            raise ValueError(f"Missing overview review findings: {sorted(missing)}")
     if case_review:
         scenarios = {case["id"]: case for case in model["scenarios"]}
         reviewed = set()
@@ -109,7 +115,7 @@ def check_audit(first, audit, require_mode, flow_ids=None):
     start_ids = set(starts)
     checked = set()
     for row, loc in members(audit, "checks", "audit"):
-        fields(row, ("id", "result", "starts"), loc)
+        fields(row, ("id", "result", "starts"), loc, ("report",))
         strings(row, ("result",), loc)
         refs = row["starts"]
         if not isinstance(refs, list) or not refs or not all(isinstance(s, str) and s in start_ids for s in refs):
@@ -146,11 +152,37 @@ def check_audit(first, audit, require_mode, flow_ids=None):
     return start_ids, mapped, modes
 
 
-def reconcile(first, audit, model, *, require_adoption=False):
+def check_result_coverage(audit, model):
+    expected = {(case["id"], route) for case in model["scenarios"]
+                for route in (case["routes"][-1], case.get("alternative_result")) if route}
+    starts = {row["id"]: row["flows"] for row in audit["records"] if row["state"] != "unresolved"}
+    covered = set()
+    for row, at in members(audit, "checks", "audit"):
+        report = row.get("report")
+        loc = f"{at}.report"
+        if isinstance(report, dict) and "reason" in report:
+            fields(report, ("reason",), loc)
+            strings(report, ("reason",), loc)
+            continue
+        fields(report, ("case", "route"), loc)
+        strings(report, ("case", "route"), loc)
+        pair = (report["case"], report["route"])
+        flow = report["route"].split(".")[0]
+        if pair not in expected or not any(flow in starts.get(start, []) for start in row["starts"]):
+            raise ValueError(f"{loc}: reference a case result traced from this check's starts")
+        covered.add(pair)
+    if covered != expected:
+        missing = [f"{case} ({route})" for case, route in sorted(expected - covered)]
+        raise ValueError(f"Use cases without a result-side check: {', '.join(missing)}")
+
+
+def reconcile(first, audit, model, *, require_adoption=False, require_overview=False):
     validate(model)
     if model["version"] < 2:
         raise ValueError("Publishing requires version 2–5")
-    if require_adoption:
+    if require_overview and "use_case_groups" not in model:
+        raise ValueError("Publishing requires a grouped use-case overview and a representative architecture path")
+    if require_adoption or require_overview:
         if model["version"] < 5:
             raise ValueError("Case adoption facts require model version 5")
         missing = [scenario["id"] for scenario in model["scenarios"] if "adoption" not in scenario]
@@ -167,6 +199,8 @@ def reconcile(first, audit, model, *, require_adoption=False):
             if set(flow["activation"]) != modes[flow["id"]]:
                 expected = ", ".join(sorted(modes[flow["id"]]))
                 raise ValueError(f"Flow {flow['id']}: activation must match its traced starts ({expected})")
+    if "use_case_groups" in model:
+        check_result_coverage(audit, model)
     print(f"{len(start_ids)} starts, {len(audit['checks'])} reverse checks, {len(mapped)} flows, "
           f"{sum(row['state'] == 'unresolved' for row in audit['records'])} unresolved")
 
@@ -185,6 +219,7 @@ def main():
     finish.add_argument("--review", type=Path, help="verify the private review of this model")
     finish.add_argument("--require-adoption", action="store_true", help="require adoption facts for every case")
     finish.add_argument("--require-case-review", action="store_true", help="require a complete case review")
+    finish.add_argument("--require-overview", action="store_true", help="require a grouped, coverage-checked overview")
     args = parser.parse_args()
     try:
         starts = read(args.inventory)
@@ -197,14 +232,18 @@ def main():
             return
         if args.require_case_review and not args.review:
             raise ValueError("Case review requires --review")
+        if args.require_overview and not args.review:
+            raise ValueError("Overview publication requires --review")
         inputs = (args.inventory, args.audit, args.model, args.review)
         if any(path and path.resolve() == args.output.resolve() for path in inputs):
             raise ValueError("Use a separate .html destination")
         model_bytes = args.model.read_bytes()
         model = json.loads(model_bytes.decode("utf-8-sig"), object_pairs_hook=unique_keys)
-        reconcile(starts, read(args.audit), model, require_adoption=args.require_adoption)
+        reconcile(starts, read(args.audit), model, require_adoption=args.require_adoption,
+                  require_overview=args.require_overview)
         if args.review:
-            check_review(read(args.review), model_bytes, model, require_cases=args.require_case_review)
+            check_review(read(args.review), model_bytes, model, require_cases=args.require_case_review,
+                         require_overview=args.require_overview or "use_case_groups" in model)
         write_report(model, args.output)
         print(args.output)
     except (ValueError, OSError) as exc:
