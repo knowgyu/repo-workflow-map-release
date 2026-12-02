@@ -21,6 +21,7 @@ class WorkflowReportTest(unittest.TestCase):
         source = re.search(r"^    \{\n(.*?)^    \}", example, re.S | re.M)[0]
         self.model = json.loads(source)
         # Exercise the earlier v5 shape unless a test opts into grouped reports.
+        self.model.pop("opening")
         self.model.pop("use_case_groups")
         self.model["architecture"].pop("primary")
         self.model["architecture"]["paths"][0].pop("transfers")
@@ -41,7 +42,7 @@ class WorkflowReportTest(unittest.TestCase):
         model = json.loads(re.search(r"^    \{\n(.*?)^    \}", example, re.S | re.M)[0])
         with TemporaryDirectory() as directory:
             path = Path(directory) / "model.json"
-            command = [sys.executable, "-B", str(ROOT / "scripts/trace.py"), "check-model", str(path), "--require-table"]
+            command = [sys.executable, "-B", str(ROOT / "scripts/trace.py"), "check-model", str(path), "--require-opening"]
             path.write_text(json.dumps(model), encoding="utf-8")
             checked = subprocess.run(command, capture_output=True)
             self.assertEqual(checked.returncode, 0, checked.stderr)
@@ -52,6 +53,14 @@ class WorkflowReportTest(unittest.TestCase):
             self.assertIn('<div class="case-index">', body)
             self.assertNotIn("<details", body.split("<body>")[1])
             self.assertNotIn("<dt>시작</dt>", body)
+            opening = model.pop("opening")
+            self.assertIn('<figure class="opening-figure"', body.split("</header>")[0])
+            path.write_text(json.dumps(model), encoding="utf-8")
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            model["opening"] = [dict(opening[0], id="unknown")]
+            with self.assertRaisesRegex(ValueError, "visible case"):
+                validate(model)
+            model["opening"] = opening
             process = model["scenarios"][0].pop("process")
             path.write_text(json.dumps(model), encoding="utf-8")
             self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
@@ -222,6 +231,17 @@ class WorkflowReportTest(unittest.TestCase):
         review["checks"].append({"id": "architecture-path", "finding": "승인 내역이 대출 기록으로 전달된다.",
                                  "status": "covered"})
         check_review(review, model_bytes, self.model, require_overview=True)
+
+    def test_path_mechanism_is_optional_and_escaped(self):
+        self.grouped_overview()
+        path = self.model["architecture"]["paths"][0]
+        self.assertNotIn('<p class="path-mechanism">', render(self.model))
+        path["mechanism"] = "Approve when count < 3"
+        validate(self.model)
+        self.assertIn('<p class="path-mechanism">Approve when count &lt; 3</p>', render(self.model))
+        path["mechanism"] = " "
+        with self.assertRaisesRegex(ValueError, "mechanism"):
+            validate(self.model)
 
     def test_static_map_renders_referenced_components_and_rejects_crossing_a_node(self):
         self.grouped_overview()

@@ -62,7 +62,7 @@ def validate(model):
         required += ("architecture", "groups") if grouped else ("architecture",)
         if version >= 4:
             required += ("scenarios",)
-        fields(model, required, "model", ("use_case_basis", "work_handoff", "use_case_groups") if version >= 5 else ())
+        fields(model, required, "model", ("use_case_basis", "work_handoff", "use_case_groups", "opening") if version >= 5 else ())
         validate_architecture(model["architecture"], grouped, overview="use_case_groups" in model)
     else:
         fields(model, required, "model", ("example",))
@@ -104,6 +104,8 @@ def validate(model):
         validate_scenarios(model)
     if "use_case_groups" in model:
         validate_use_case_groups(model)
+    if "opening" in model:
+        validate_opening(model)
     if "example" in model:
         example = model["example"]
         fields(example, ("request", "flow", "route", "sources"), "example")
@@ -118,6 +120,36 @@ def validate(model):
             strings(source, ("label",), at)
             if source["id"] not in flows or source["id"] == selected["id"]:
                 raise ValueError(f"{at}: expected a distinct source flow")
+
+
+def validate_opening(model):
+    groups = model.get("use_case_groups")
+    if not isinstance(groups, list) or not groups:
+        raise ValueError("opening: expected visible use-case groups")
+    if not isinstance(model["opening"], list) or len(model["opening"]) > 3:
+        raise ValueError("opening: select one to three visible cases")
+    visible = {cid for group in groups for cid in group["cases"]}
+    for row, at in members(model, "opening", "model"):
+        fields(row, ("id", "input", "action", "result"), at, ("visual",))
+        strings(row, ("input", "action", "result"), at)
+        if row["id"] not in visible:
+            raise ValueError(f"{at}.id: select a visible case")
+        if "visual" in row and row["visual"] != "timeline":
+            raise ValueError(f"{at}.visual: expected timeline")
+
+
+def render_opening(rows):
+    if not rows:
+        return ""
+    lanes = []
+    for row in rows:
+        timeline = row.get("visual") == "timeline"
+        stages = []
+        for key, label in (("input", "시작 자료"), ("action", "처리"), ("result", "결과")):
+            icon = f'<span class="opening-mark mark-{key}" aria-hidden="true"><i></i><i></i><i></i></span>' if timeline else ""
+            stages.append(f'<li>{icon}<small>{label}</small><strong>{escape(row[key])}</strong></li>')
+        lanes.append('<ol class="opening-lane">' + "".join(stages) + '</ol>')
+    return '<figure class="opening-figure" aria-label="프로젝트 소개 도식">' + "".join(lanes) + '</figure>'
 
 
 def validate_work_handoff(handoff):
@@ -312,7 +344,7 @@ def validate_architecture(arch, current=False, *, overview=False):
         nodes.add(node["id"])
     used = set()
     for path, at in members(arch, "paths", "architecture"):
-        fields(path, ("id", "title", "stages"), at, ("transfers", "return", "group") if overview else ())
+        fields(path, ("id", "title", "stages"), at, ("transfers", "return", "group", "mechanism") if overview else ())
         strings(path, ("title",), at)
         stages = path["stages"]
         if not isinstance(stages, list) or not stages:
@@ -323,8 +355,7 @@ def validate_architecture(arch, current=False, *, overview=False):
             if len(stage) != len(set(stage)):
                 raise ValueError(f"{at}: repeated component in one stage")
             used.update(stage)
-        if "group" in path:
-            strings(path, ("group",), at)
+        strings(path, (key for key in ("group", "mechanism") if key in path), at)
         if "transfers" in path:
             transfers = path["transfers"]
             if (not isinstance(transfers, list) or len(transfers) != len(stages) - 1
@@ -477,8 +508,11 @@ def render_architecture(model):
 
 
 def render_architecture_lanes(paths, nodes):
-    return "".join(f'<div class="lane"><h3>{escape(path["title"])}</h3>{render_architecture_path(path, nodes)}</div>'
-                   for path in paths)
+    rows = []
+    for path in paths:
+        mechanism = f'<p class="path-mechanism">{escape(path["mechanism"])}</p>' if "mechanism" in path else ""
+        rows.append(f'<div class="lane"><h3>{escape(path["title"])}</h3>{render_architecture_path(path, nodes)}{mechanism}</div>')
+    return "".join(rows)
 
 
 def render_architecture_path(path, nodes):
@@ -828,7 +862,7 @@ def render(model):
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title><style>{font_css}\n{style}</style></head>
 <body><main{page_class}><header><h1>{title}</h1>
-<p{summary_style}>{escape(model['summary'])}</p></header>{scenarios}{handoff}{render_architecture(model)}
+<p{summary_style}>{escape(model['summary'])}</p>{render_opening(model.get("opening"))}</header>{scenarios}{handoff}{render_architecture(model)}
 {content}</main>
 <!-- {license_text} -->
 <script id="workflow-model" type="application/json">{payload}</script>

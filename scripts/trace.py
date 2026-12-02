@@ -176,8 +176,11 @@ def check_result_coverage(audit, model):
         raise ValueError(f"Use cases without a result-side check: {', '.join(missing)}")
 
 
-def check_model(model, *, require_adoption=False, require_overview=False, require_table=False):
+def check_model(model, *, require_adoption=False, require_overview=False, require_table=False, require_opening=False):
     validate(model)
+    if require_opening and not model.get("opening"):
+        raise ValueError("Missing opening diagram: supply opening rows referencing visible cases")
+    require_table = require_table or require_opening
     require_overview = require_overview or require_table
     if require_table and (not all(case.get("process") for case in model.get("scenarios", []))
                           or "map" in model.get("architecture", {})):
@@ -195,8 +198,9 @@ def check_model(model, *, require_adoption=False, require_overview=False, requir
     check_public_text(model)
 
 
-def reconcile(first, audit, model, *, require_adoption=False, require_overview=False, require_table=False):
-    check_model(model, require_adoption=require_adoption, require_overview=require_overview, require_table=require_table)
+def reconcile(first, audit, model, *, require_adoption=False, require_overview=False, require_table=False, require_opening=False):
+    check_model(model, require_adoption=require_adoption, require_overview=require_overview, require_table=require_table,
+                require_opening=require_opening)
     require_mode = model["version"] >= 3
     flow_ids = {flow["id"] for flow in model["flows"]}
     start_ids, mapped, modes = check_audit(first, audit, require_mode, flow_ids)
@@ -231,11 +235,13 @@ def main():
     finish.add_argument("--require-case-review", action="store_true", help="require a complete case review")
     finish.add_argument("--require-overview", action="store_true", help="require a grouped, coverage-checked overview")
     for command in (draft, finish):
+        command.add_argument("--require-opening", action="store_true", help="require a grounded opening diagram and table report")
         command.add_argument("--require-table", action="store_true", help="require the input/process/output table and horizontal system paths")
     args = parser.parse_args()
     try:
         if args.command == "check-model":
-            check_model(read(args.model), require_overview=True, require_table=args.require_table)
+            check_model(read(args.model), require_overview=True, require_table=args.require_table,
+                        require_opening=args.require_opening)
             print("Report model is valid")
             return
         starts = read(args.inventory)
@@ -248,7 +254,7 @@ def main():
             return
         if args.require_case_review and not args.review:
             raise ValueError("Case review requires --review")
-        if (args.require_table or args.require_overview) and not args.review:
+        if (args.require_opening or args.require_table or args.require_overview) and not args.review:
             raise ValueError("Overview publication requires --review")
         inputs = (args.inventory, args.audit, args.model, args.review)
         if any(path and path.resolve() == args.output.resolve() for path in inputs):
@@ -256,7 +262,8 @@ def main():
         model_bytes = args.model.read_bytes()
         model = json.loads(model_bytes.decode("utf-8-sig"), object_pairs_hook=unique_keys)
         reconcile(starts, read(args.audit), model, require_adoption=args.require_adoption,
-                  require_overview=args.require_overview, require_table=args.require_table)
+                  require_overview=args.require_overview, require_table=args.require_table,
+                        require_opening=args.require_opening)
         if args.review:
             check_review(read(args.review), model_bytes, model, require_cases=args.require_case_review,
                          require_overview=args.require_overview or "use_case_groups" in model)

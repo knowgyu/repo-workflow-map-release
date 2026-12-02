@@ -406,5 +406,27 @@ details.flow:first-of-type { margin-top: .43rem; }
 .table-report .arch-note { max-width: none; margin: .25rem 0 .85rem; }
 .path-family { border: 1px solid #cfdddf; border-radius: .45rem; margin: .8rem 0; overflow: hidden; }
 .path-family .lane { padding: .65rem .85rem; margin: 0; }
+.path-mechanism { grid-column: -2 / -1; padding-inline-start: .65rem; border-inline-start: 2px solid #799589; font-size: 1rem; }
 .table-report .architecture-stage { align-content: center; }
 .case-index h3 small { margin-inline-start: .2rem; font-weight: 450; }
+
+.opening-figure { margin-top: 1.35rem; padding: 1rem 1.15rem; background: #f3f6f4; border: 1px solid #c8d4cd; border-radius: .65rem; }
+.opening-lane { list-style: none; display: grid; grid-template-columns: 1fr 1.18fr 1fr; gap: 2.4rem; padding: 0; }
+.opening-lane + .opening-lane { border-top: 1px solid #cad6d0; margin-top: .75rem; padding-top: .75rem; }
+.opening-lane li { position: relative; align-content: center; padding: .65rem 1rem; }
+.opening-lane li:nth-child(2) { background: #e1ede7; border-radius: .4rem; }
+.opening-lane li + li::before { content: "→"; position: absolute; inset-inline-end: calc(100% + .55rem); top: 50%; transform: translateY(-50%); color: #46705c; font-size: 1.3rem; }
+.opening-lane small, .opening-lane strong { display: block; }
+.opening-lane small { font-size: .94rem; }
+.opening-lane strong { font-size: 1.12rem; line-height: 1.45; }
+.opening-mark { display: flex; align-items: end; gap: .3rem; height: 1.65rem; margin-bottom: .45rem; }
+.mark-input, .mark-action { height: 1.65rem; align-items: center; }
+.mark-input::before, .mark-action::before { content: ""; width: 8.8rem; height: 1.15rem; border-block: 3px solid #456555; background: repeating-linear-gradient(90deg,#a6bbae 0 calc(12.5% - 2px),transparent calc(12.5% - 2px) 12.5%); }
+.mark-action::before { background: repeating-linear-gradient(90deg,transparent 0 calc(12.5% - 2px),#e1ede7 calc(12.5% - 2px) 12.5%),linear-gradient(90deg,#b6c8bd 12.5%,#246750 12.5% 37.5%,#b6c8bd 37.5% 62.5%,#246750 62.5% 75%,#b6c8bd 75%); }
+.mark-result i { background: #82af9b; border: 2px solid #355e49; height: 1.4rem; aspect-ratio: 16/9; border-radius: 2px; }
+.mark-result i:nth-child(2) { height: 1.65rem; aspect-ratio: 9/16; }
+.mark-result i:last-child { aspect-ratio: 1; }
+@media (max-width: 46rem) {
+  .opening-lane { grid-template-columns: 1fr; gap: .65rem; }
+  .opening-lane li + li::before { content: none; }
+}

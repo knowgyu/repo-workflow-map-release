@@ -5,7 +5,8 @@ Use exactly the keys below. Write all report text, including diagram labels and 
     {
       "version": 5,
       "project": "도서 대출 관리",
-      "summary": "도서 대출 신청을 검토해 대출 도서와 반납 기한 기록",
+      "summary": "담당자가 대출 신청을 승인하면 도서와 반납 기한을 장부에 기록하는 도구",
+      "opening": [{"id":"book-checkout","input":"대출 신청서","action":"담당자 승인 후 장부에 기록","result":"대출 도서와 반납 기한"}],
       "scenarios": [{
         "id": "book-checkout", "title": "도서 대출 승인",
         "input": "접수된 대출 신청", "process": "대출 가능 여부 확인 후 신청 승인",
@@ -59,18 +60,18 @@ Prefer a few short actions per route. Semantic comparison can use the trigger, i
 
 Use the cases selected in [case selection](cases.md).
 
-Use **개조식** for the visible Korean report. Prefer short action or result phrases with a concrete object. Keep particles and use `-함`, `-됨` or a short clause when needed to show who acts, a condition or an uncertain result. Keep detailed explanations and complete sentences in the appendix.
+Use **개조식** for diagram labels and table cells. Prefer short action or result phrases with a concrete object. Keep particles and use `-함`, `-됨` or a short clause when needed to show who acts, a condition or an uncertain result. Keep detailed explanations and complete sentences in the appendix.
 
 | Field | Example |
 | --- | --- |
-| Introduction | 도서 대출 신청을 검토해 대출 도서와 반납 기한 기록 |
+| Introduction | 담당자가 대출 신청을 승인하면 도서와 반납 기한을 장부에 기록하는 도구 |
 | Process | 대출 가능 여부 확인 후 신청 승인 |
 | Output | 대출 도서와 반납 기한이 담긴 승인 기록 |
 | External boundary | 인쇄 요청 접수 · 실제 출력 여부 확인 필요 |
 
-In `summary`, write one continuous line naming the main input, transformation and result. Use the first case and its normal entry point as evidence. Keep related features in the purpose index. Preserve the meaning of conditions when shortening: “승인 후 발송” only fits if approval is required and sending is verified.
+Write `summary` and `opening` from the [opening evidence](opening.md). Keep related features in the purpose index. Preserve the meaning of conditions when shortening: “승인 후 발송” only fits if approval is required and sending is verified.
 
-Supply at least one scenario. Put the principal scenario first. List all scenario IDs once, in that order, in `use_case_groups` such as `[{"id":"loans","title":"도서 대출","cases":["book-checkout"]}]`. Keep the same Korean case title in the group and paths that explain it. A route can appear as the result of only one scenario. A scenario's `steps` describe one run from the initiating actor or event up to the action that produces the result. Include approvals, changes of responsibility, and transitions between automatic work and required manual action that affect completion.
+Supply at least one scenario. Put the selected opening case first. List all scenario IDs once, in that order, in `use_case_groups` such as `[{"id":"loans","title":"도서 대출","cases":["book-checkout"]}]`. Keep the same Korean case title in the group and paths that explain it. A route can appear as the result of only one scenario. A scenario's `steps` describe one run from the initiating actor or event up to the action that produces the result. Include approvals, changes of responsibility, and transitions between automatic work and required manual action that affect completion.
 
 For every new grouped report, use `input` for the actual request or material and `process` for one concise Korean action phrase describing the action that turns it into the result. Output comes from the final route: state the artifact, recipient or observable state. Distinguish submission from delivery. Place a material qualification in the result when omitting it would overstate the outcome. Keep setup, retries, version checks and routine branches in the appendix. Use the static purpose index followed by the full table; every selected case is visible. Older grouped reports with `description` or `overview_condition` retain their original layout.
 
@@ -96,6 +97,10 @@ For both source and conditions, use `implemented` for code-traced facts, `docume
 ## Role diagram
 
 Use the [role diagram procedure](role-diagram.md) when a verified change of responsibility affects completion.
+
+## Mechanism
+
+Use the optional `architecture.paths[].mechanism` for one short Korean sentence directly beneath the relevant path. Trace a consequential rule or implementation choice from the caller to the data it reads and the action it changes. Check what work happens before a request, on a request, or when the underlying data changes. Publish the concrete condition and behavior when it explains something the component labels leave out. Example: “파일명은 미리 색인하고, 검색 요청은 저장된 색인에서 조회.” Save the basis in the existing audit finding. Omit the line when the trace yields only a library name, a repeated label or an unverified benefit. Usually one line in the report is enough.
 
 ## Architecture
 
