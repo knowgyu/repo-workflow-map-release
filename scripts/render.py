@@ -179,13 +179,12 @@ def route_index(model):
 def validate_scenarios(model):
     routes = route_index(model)
     with_map = model["version"] >= 5
-    optional = ("preparation", "input", "alternative_result", "appendix_only", "adoption", "overview_condition") if with_map else ()
+    optional = ("preparation", "input", "description", "process", "alternative_result", "appendix_only", "adoption", "overview_condition") if with_map else ()
     claimed_results = set()
     for index, (scenario, at) in enumerate(members(model, "scenarios", "model")):
         fields(scenario, ("id", "title", "steps", "routes"), at, optional)
         strings(scenario, ("title",), at)
-        if "input" in scenario:
-            strings(scenario, ("input",), at)
+        strings(scenario, (key for key in ("input", "description", "process") if key in scenario), at)
         if "appendix_only" in scenario:
             if type(scenario["appendix_only"]) is not bool:
                 raise ValueError(f"{at}.appendix_only: expected true or false")
@@ -239,6 +238,9 @@ def validate_use_case_groups(model):
         strings(group, ("title",), at)
         references(group["cases"], cases, f"{at}.cases")
         ordered.extend(group["cases"])
+    if any("process" in case for case in model["scenarios"]):
+        if not all("process" in case for case in model["scenarios"]):
+            raise ValueError("use_case_groups: include process on every case in the input/output table")
     if ordered != cases:
         raise ValueError("use_case_groups: include every case once in scenario order")
     for case in model["scenarios"]:
@@ -310,7 +312,7 @@ def validate_architecture(arch, current=False, *, overview=False):
         nodes.add(node["id"])
     used = set()
     for path, at in members(arch, "paths", "architecture"):
-        fields(path, ("id", "title", "stages"), at, ("transfers", "return") if overview else ())
+        fields(path, ("id", "title", "stages"), at, ("transfers", "return", "group") if overview else ())
         strings(path, ("title",), at)
         stages = path["stages"]
         if not isinstance(stages, list) or not stages:
@@ -321,6 +323,8 @@ def validate_architecture(arch, current=False, *, overview=False):
             if len(stage) != len(set(stage)):
                 raise ValueError(f"{at}: repeated component in one stage")
             used.update(stage)
+        if "group" in path:
+            strings(path, ("group",), at)
         if "transfers" in path:
             transfers = path["transfers"]
             if (not isinstance(transfers, list) or len(transfers) != len(stages) - 1
@@ -453,12 +457,19 @@ def render_architecture(model):
                 f'<div class="system-map-fallback">{fallback}</div>{note}</section>')
     if "primary" in arch:
         path = next(path for path in arch["paths"] if path["id"] == arch["primary"]["path"])
-        title = escape(model["scenarios"][0]["title"])
-        related = render_architecture_lanes([other for other in arch["paths"] if other is not path], nodes)
+        ordered = [path, *(other for other in arch["paths"] if other is not path)]
+        families = {}
+        for item in ordered:
+            families.setdefault(item.get("group", ""), []).append(item)
+        lanes = "".join(
+            f'<section class="path-family"><h3>{escape(group)}</h3>{render_architecture_lanes(items, nodes)}</section>'
+            if group else render_architecture_lanes(items, nodes)
+            for group, items in families.items()
+        )
         handoff = render_work_handoff(model["work_handoff"]) if "work_handoff" in model else ""
         return ('<section class="architecture overview-architecture" aria-labelledby="architecture-title">'
-                f'<div class="architecture-heading"><h2 id="architecture-title">시스템 구성</h2><p>{title}</p></div>'
-                f'{render_architecture_path(path, nodes)}{related}{note}{handoff}</section>')
+                '<h2 id="architecture-title">시스템 구성</h2>'
+                f'{note}{lanes}{handoff}</section>')
     rows = render_architecture_lanes(arch["paths"], nodes)
     implementations = render_implementations(arch["components"]) if model["version"] < 5 else ""
     impl = f'<details class="implementation"><summary>현재 구현</summary>{implementations}</details>' if implementations else ""
@@ -605,7 +616,30 @@ def render_use_cases(model, routes):
     return f'<div class="use-case-map has-basis">{root}<ul class="use-case-list">{cases}</ul></div>'
 
 
+def render_case_table(model, routes):
+    cases = {case["id"]: case for case in model["scenarios"]}
+    index = []
+    bodies = []
+    for group in model["use_case_groups"]:
+        title = escape(group["title"])
+        names = []
+        rows = []
+        for case_id in group["cases"]:
+            case = cases[case_id]
+            name = escape(case["title"])
+            names.append(f"<li>{name}</li>")
+            rows.append(f'<tr><th scope="row">{name}</th><td>{escape(case["input"])}</td>'
+                        f'<td>{escape(case["process"])}</td><td>{render_case_results(case, routes)}</td></tr>')
+        index.append(f'<section><h3>{title} <small>{len(names)}</small></h3><ul>{"".join(names)}</ul></section>')
+        bodies.append(f'<tbody><tr><th colspan="4" scope="rowgroup">{title}</th></tr>{"".join(rows)}</tbody>')
+    headings = "".join(f'<th scope="col">{title}</th>' for title in ("기능", "입력", "처리", "출력"))
+    return (f'<div class="case-index">{"".join(index)}</div><table class="case-table" aria-label="기능별 입력과 결과">'
+            f'<thead><tr>{headings}</tr></thead>{"".join(bodies)}</table>')
+
+
 def render_grouped_use_cases(model, routes):
+    if all("process" in case for case in model["scenarios"]):
+        return render_case_table(model, routes)
     scenarios = {case["id"]: case for case in model["scenarios"]}
     groups = []
     for group in model["use_case_groups"]:
@@ -617,8 +651,17 @@ def render_grouped_use_cases(model, routes):
                 fact = case["adoption"]["conditions"][case["overview_condition"]]
                 qualifier = f' <small>{STATUS[fact["status"]]}</small>' if fact["status"] != "implemented" else ""
                 condition = f'<p class="case-condition">{escape(fact["text"])}{qualifier}</p>'
-            rows.append(f'<li><h4>{escape(case["title"])}</h4><dl>'
-                        f'<dt>시작</dt><dd>{escape(case["input"])}</dd>'
+            introduction = ""
+            materials = f'<dt>시작</dt><dd>{escape(case["input"])}</dd>'
+            if "description" in case:
+                introduction = f'<p class="case-intro">{escape(case["description"])}</p>'
+                source = case.get("adoption", {}).get("source", {})
+                materials = ""
+                if source.get("text"):
+                    status = {"documented": "문서에 기재", "unverified": "확인 필요"}.get(source["status"])
+                    badge = f' <small>{escape(status)}</small>' if status else ""
+                    materials = f'<dt>자료</dt><dd>{escape(source["text"])}{badge}</dd>'
+            rows.append(f'<li><h4>{escape(case["title"])}</h4>{introduction}<dl>{materials}'
                         f'<dt>결과</dt><dd>{render_case_results(case, routes)}</dd></dl>{condition}</li>')
         groups.append(f'<section class="purpose-group"><h3>{escape(group["title"])}</h3>'
                       f'<ul>{"".join(rows)}</ul></section>')
@@ -780,10 +823,11 @@ def render(model):
         content = render_groups(model, routes)
     else:
         content = "".join(render_flow(flow) for flow in model["flows"])
+    page_class = ' class="table-report"' if grouped_overview and "process" in model["scenarios"][0] else ""
     return f"""<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title><style>{font_css}\n{style}</style></head>
-<body><main><header><h1>{title}</h1>
+<body><main{page_class}><header><h1>{title}</h1>
 <p{summary_style}>{escape(model['summary'])}</p></header>{scenarios}{handoff}{render_architecture(model)}
 {content}</main>
 <!-- {license_text} -->

@@ -176,8 +176,12 @@ def check_result_coverage(audit, model):
         raise ValueError(f"Use cases without a result-side check: {', '.join(missing)}")
 
 
-def reconcile(first, audit, model, *, require_adoption=False, require_overview=False):
+def check_model(model, *, require_adoption=False, require_overview=False, require_table=False):
     validate(model)
+    require_overview = require_overview or require_table
+    if require_table and (not all(case.get("process") for case in model.get("scenarios", []))
+                          or "map" in model.get("architecture", {})):
+        raise ValueError("Table reports require a process for each case and architecture paths without a coordinate map")
     if model["version"] < 2:
         raise ValueError("Publishing requires version 2–5")
     if require_overview and "use_case_groups" not in model:
@@ -188,8 +192,12 @@ def reconcile(first, audit, model, *, require_adoption=False, require_overview=F
         missing = [scenario["id"] for scenario in model["scenarios"] if "adoption" not in scenario]
         if missing:
             raise ValueError(f"Missing adoption facts for {', '.join(missing)}")
-    require_mode = model["version"] >= 3
     check_public_text(model)
+
+
+def reconcile(first, audit, model, *, require_adoption=False, require_overview=False, require_table=False):
+    check_model(model, require_adoption=require_adoption, require_overview=require_overview, require_table=require_table)
+    require_mode = model["version"] >= 3
     flow_ids = {flow["id"] for flow in model["flows"]}
     start_ids, mapped, modes = check_audit(first, audit, require_mode, flow_ids)
     if flow_ids - mapped:
@@ -213,6 +221,8 @@ def main():
     traced = sub.add_parser("audit", help="check start coverage before drafting the report")
     traced.add_argument("inventory", type=Path)
     traced.add_argument("audit", type=Path)
+    draft = sub.add_parser("check-model", help="validate a report draft without writing HTML")
+    draft.add_argument("model", type=Path)
     finish = sub.add_parser("publish", help="reconcile and render the public HTML")
     for name in ("inventory", "audit", "model", "output"):
         finish.add_argument(name, type=Path)
@@ -220,8 +230,14 @@ def main():
     finish.add_argument("--require-adoption", action="store_true", help="require adoption facts for every case")
     finish.add_argument("--require-case-review", action="store_true", help="require a complete case review")
     finish.add_argument("--require-overview", action="store_true", help="require a grouped, coverage-checked overview")
+    for command in (draft, finish):
+        command.add_argument("--require-table", action="store_true", help="require the input/process/output table and horizontal system paths")
     args = parser.parse_args()
     try:
+        if args.command == "check-model":
+            check_model(read(args.model), require_overview=True, require_table=args.require_table)
+            print("Report model is valid")
+            return
         starts = read(args.inventory)
         if args.command == "inventory":
             print(f"{len(inventory(starts))} starts ready to trace")
@@ -232,7 +248,7 @@ def main():
             return
         if args.require_case_review and not args.review:
             raise ValueError("Case review requires --review")
-        if args.require_overview and not args.review:
+        if (args.require_table or args.require_overview) and not args.review:
             raise ValueError("Overview publication requires --review")
         inputs = (args.inventory, args.audit, args.model, args.review)
         if any(path and path.resolve() == args.output.resolve() for path in inputs):
@@ -240,7 +256,7 @@ def main():
         model_bytes = args.model.read_bytes()
         model = json.loads(model_bytes.decode("utf-8-sig"), object_pairs_hook=unique_keys)
         reconcile(starts, read(args.audit), model, require_adoption=args.require_adoption,
-                  require_overview=args.require_overview)
+                  require_overview=args.require_overview, require_table=args.require_table)
         if args.review:
             check_review(read(args.review), model_bytes, model, require_cases=args.require_case_review,
                          require_overview=args.require_overview or "use_case_groups" in model)

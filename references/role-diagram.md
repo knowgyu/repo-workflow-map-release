@@ -1,0 +1,11 @@
+# Role diagram
+
+Use the optional top-level `work_handoff` to show one work item from its start to a result, with the people and tools responsible along the way. Choose a case where a transfer, human decision, or change of recipient would matter to someone adopting the project. Preserve the actual start, the next actor and what they receive, the decision owner, and the last observed result. Use the traced findings before drafting. If the actors or the order are unclear, omit the diagram. Draw the procedure supported by the repository. Claims about earlier practice require separate evidence supplied for that project.
+
+Give `work_handoff` a specific `title` and a `stages` array with at least two entries. Use only these stage forms:
+
+- `{"actor":"담당자","action":"발행할 티켓 승인","kind":"person"}` for one verified action. Use a role a reader recognizes and name the object that moves or changes.
+- `{"branches":[{"when":"승인하면","steps":[...]},{"when":"보완이 필요하면","steps":[...]}]}` when a condition changes who acts next or what becomes of the item. Each branch has a distinct condition and one or more `actor` and `action` entries in order. Show an observed return to a person as the branch's last action. Add a later common stage only if all branches that appear in the diagram reach it.
+- `{"parallel":[{"actor":"...","action":"..."},{"actor":"...","action":"..."}]}` for two or more actions that can proceed independently in the same run. Add a later shared stage only if that path is verified. Independent use cases stay in the use-case map.
+
+Set the optional `kind` on an action to `person` for a human or team and `tool` for an agent, service or automated component. Use the actor's name to describe their actual responsibility. The renderer assigns color from `kind` and lays out the stages. State repository instructions as such when the project contains instructions for a host agent. A manual request and an automated decision are different roles. For example, when approval is required before publishing, show the person approving the draft and the tool publishing it as separate actions. Stop at the observed outbound action when delivery or later work cannot be checked. Keep routine implementation steps in the appendix.

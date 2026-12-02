@@ -20,12 +20,45 @@ class WorkflowReportTest(unittest.TestCase):
         example = (ROOT / "references" / "format.md").read_text(encoding="utf-8")
         source = re.search(r"^    \{\n(.*?)^    \}", example, re.S | re.M)[0]
         self.model = json.loads(source)
+        # Exercise the earlier v5 shape unless a test opts into grouped reports.
+        self.model.pop("use_case_groups")
+        self.model["architecture"].pop("primary")
+        self.model["architecture"]["paths"][0].pop("transfers")
+        for key in ("input", "process", "adoption"):
+            self.model["scenarios"][0].pop(key)
+        routes = self.model["flows"][0]["routes"]
+        routes[0]["outcome"] = "대출 기록에 도서와 반납 기한이 남는다."
+        routes[1]["outcome"] = "신청자가 반려 사유를 확인할 수 있다."
         self.inventory = {"starts": [{"id": "review", "action": "신청 검토", "mode": "manual"}]}
         self.audit = {
             "discovered": [],
             "checks": [{"id": "record", "result": "검토 결과 저장", "starts": ["review"]}],
             "records": [{"id": "review", "state": "traced", "flows": ["review"], "finding": "검토 결과 저장"}],
         }
+
+    def test_documented_draft_passes_model_only_check(self):
+        example = (ROOT / "references/format.md").read_text(encoding="utf-8")
+        model = json.loads(re.search(r"^    \{\n(.*?)^    \}", example, re.S | re.M)[0])
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "model.json"
+            command = [sys.executable, "-B", str(ROOT / "scripts/trace.py"), "check-model", str(path), "--require-table"]
+            path.write_text(json.dumps(model), encoding="utf-8")
+            checked = subprocess.run(command, capture_output=True)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+            body = render(model).split('<details class="report-appendix">')[0]
+            self.assertIn(model["scenarios"][0]["process"], body)
+            self.assertIn('<th scope="col">처리</th>', body)
+            self.assertIn('<div class="case-index">', body)
+            self.assertNotIn("<details", body.split("<body>")[1])
+            self.assertNotIn("<dt>시작</dt>", body)
+            process = model["scenarios"][0].pop("process")
+            path.write_text(json.dumps(model), encoding="utf-8")
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            model["scenarios"][0]["process"] = process
+            del model["use_case_groups"]
+            path.write_text(json.dumps(model), encoding="utf-8")
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
 
     def test_startup_cannot_be_added_to_manual_flow(self):
         reconcile(self.inventory, self.audit, self.model)

@@ -5,15 +5,19 @@ Use exactly the keys below. Write all report text, including diagram labels and 
     {
       "version": 5,
       "project": "도서 대출 관리",
-      "summary": "도서 대출 신청을 검토하고 결과를 대출 기록에 남긴다.",
+      "summary": "도서 대출 신청을 검토해 대출 도서와 반납 기한 기록",
       "scenarios": [{
         "id": "book-checkout", "title": "도서 대출 승인",
+        "input": "접수된 대출 신청", "process": "대출 가능 여부 확인 후 신청 승인",
+        "adoption": {"source":{"status":"implemented","text":"도서 목록과 대출 기록"},"conditions":[]},
         "steps": ["관리자가 접수된 신청을 연다.", "도서가 대출 가능한지 확인하고 승인한다."],
         "routes": ["review.approved"]
       }],
+      "use_case_groups": [{"id":"loans","title":"도서 대출","cases":["book-checkout"]}],
       "architecture": {
+        "primary": {"case":"book-checkout","path":"write"},
         "components": [{"id":"review","name":"신청 검토","role":"승인·반려 처리"},{"id":"ledger","name":"대출 장부","role":"승인 내역 저장","technology":"관계형 DB","implementation":"SQLite 파일에 승인 내역 보관"}],
-        "paths": [{"id":"write","title":"승인 기록","stages":[["review"],["ledger"]]}]
+        "paths": [{"id":"write","title":"승인 기록","stages":[["review"],["ledger"]],"transfers":["승인 내역"]}]
       },
       "groups": [{"id":"loans","title":"도서 대출","summary":"관리자가 신청을 검토하고 승인 내역을 장부에 남긴다.","flows":["review"],"highlights":["review.returned"]}],
       "flows": [{
@@ -25,10 +29,10 @@ Use exactly the keys below. Write all report text, including diagram labels and 
         "routes": [{
           "id":"approved", "when":"승인하면",
           "steps":[{"id":"record","text":"대출 기록에 도서와 반납 기한 등록"}],
-          "outcome":"대출 기록에 도서와 반납 기한이 남는다.", "status":"implemented"
+          "outcome":"대출 도서와 반납 기한이 담긴 승인 기록", "status":"implemented"
         },{
           "id":"returned", "when":"반려하면", "steps":[],
-          "outcome":"신청자가 반려 사유를 확인할 수 있다.", "status":"implemented"
+          "outcome":"신청자가 확인할 수 있는 반려 사유", "status":"implemented"
         }],
         "detail":"관리자 결정 전에는 신청이 대기 상태로 유지된다.",
         "constraints":["대출 가능한 도서만 승인할 수 있다."]
@@ -55,13 +59,20 @@ Prefer a few short actions per route. Semantic comparison can use the trigger, i
 
 Use the cases selected in [case selection](cases.md).
 
-Write the main report in the style of concise Korean lecture notes. Use short phrases for case titles, starts, and diagram labels. Use plain declarative endings (`-한다`, `-이다`) for full sentences. Name the action and object directly, and keep conditions that change the result. For a case titled 「대출 신청 승인」, write 「관리자가 신청 열기」 as the start and 「대출 기록에 도서와 반납 기한을 남긴다.」 as the result.
+Use **개조식** for the visible Korean report. Prefer short action or result phrases with a concrete object. Keep particles and use `-함`, `-됨` or a short clause when needed to show who acts, a condition or an uncertain result. Keep detailed explanations and complete sentences in the appendix.
 
-In `summary`, write one continuous Korean sentence that gives a new reader the project's main use. Use concrete nouns and actions. If the purpose is unclear, describe the verified work and its result.
+| Field | Example |
+| --- | --- |
+| Introduction | 도서 대출 신청을 검토해 대출 도서와 반납 기한 기록 |
+| Process | 대출 가능 여부 확인 후 신청 승인 |
+| Output | 대출 도서와 반납 기한이 담긴 승인 기록 |
+| External boundary | 인쇄 요청 접수 · 실제 출력 여부 확인 필요 |
+
+In `summary`, write one continuous line naming the main input, transformation and result. Use the first case and its normal entry point as evidence. Keep related features in the purpose index. Preserve the meaning of conditions when shortening: “승인 후 발송” only fits if approval is required and sending is verified.
 
 Supply at least one scenario. Put the principal scenario first. List all scenario IDs once, in that order, in `use_case_groups` such as `[{"id":"loans","title":"도서 대출","cases":["book-checkout"]}]`. Keep the same Korean case title in the group and paths that explain it. A route can appear as the result of only one scenario. A scenario's `steps` describe one run from the initiating actor or event up to the action that produces the result. Include approvals, changes of responsibility, and transitions between automatic work and required manual action that affect completion.
 
-Set each scenario's `input` to a short Korean phrase describing what a user or caller does or supplies to start that run. The overview shows the case title, its start and its final result. If one use condition materially changes what the reader can do, set `overview_condition` to its zero-based index in `adoption.conditions`. The older `use_case_basis` and `appendix_only` layouts remain available for existing reports.
+For every new grouped report, use `input` for the actual request or material and `process` for one concise Korean action phrase describing the action that turns it into the result. Output comes from the final route: state the artifact, recipient or observable state. Distinguish submission from delivery. Place a material qualification in the result when omitting it would overstate the outcome. Keep setup, retries, version checks and routine branches in the appendix. Use the static purpose index followed by the full table; every selected case is visible. Older grouped reports with `description` or `overview_condition` retain their original layout.
 
 Use the optional scenario `alternative_result` only when a second branch changes a core deliverable or its destination. Reference a distinct `flow.route` from the same flow as the final route. Keep it out of the scenario's `routes` and `preparation`. The renderer shows both results with their conditions and verification status. For example, work delivered on an integration branch may instead end with a pull request ready for review. Keep routine exceptions in the appendix.
 
@@ -69,7 +80,7 @@ An optional `preparation` object inside a scenario has two fields: `routes` (con
 
 The published report places each scenario's steps and preparation under its name in the collapsed 「AI용 상세 내용」 at the bottom. The same appendix contains implementation products and detailed flows.
 
-List the referenced `routes` in execution order. Join two routes only when the first passes data or state that the second consumes in that run. The last route supplies the visible result and its verification status. State that result in one short sentence and describe alternative outcomes in their own routes. An unconfirmed route can only appear at the end. Apply [external completion](#external-completion) when a trace stops at an outbound action. Prefer implemented routes when selecting representative work.
+List the referenced `routes` in execution order. Join two routes only when the first passes data or state that the second consumes in that run. The last route supplies the visible result and its verification status. Name the verified result in one short phrase and describe alternative outcomes in their own routes. An unconfirmed route can only appear at the end. Apply [external completion](#external-completion) when a trace stops at an outbound action. Prefer implemented routes when selecting representative work.
 
 ## Case adoption
 
@@ -84,15 +95,7 @@ For both source and conditions, use `implemented` for code-traced facts, `docume
 
 ## Role diagram
 
-Use the optional top-level `work_handoff` to show one work item from its start to a result, with the people and tools responsible along the way. Choose a case where a transfer, human decision, or change of recipient would matter to someone adopting the project. Preserve the actual start, the next actor and what they receive, the decision owner, and the last observed result. Use the traced findings before drafting. If the actors or the order are unclear, omit the diagram. Draw the procedure supported by the repository. Claims about earlier practice require separate evidence supplied for that project.
-
-Give `work_handoff` a specific `title` and a `stages` array with at least two entries. Use only these stage forms:
-
-- `{"actor":"담당자","action":"발행할 티켓 승인","kind":"person"}` for one verified action. Use a role a reader recognizes and name the object that moves or changes.
-- `{"branches":[{"when":"승인하면","steps":[...]},{"when":"보완이 필요하면","steps":[...]}]}` when a condition changes who acts next or what becomes of the item. Each branch has a distinct condition and one or more `actor` and `action` entries in order. Show an observed return to a person as the branch's last action. Add a later common stage only if all branches that appear in the diagram reach it.
-- `{"parallel":[{"actor":"...","action":"..."},{"actor":"...","action":"..."}]}` for two or more actions that can proceed independently in the same run. Add a later shared stage only if that path is verified. Independent use cases stay in the use-case map.
-
-Set the optional `kind` on an action to `person` for a human or team and `tool` for an agent, service or automated component. Use the actor's name to describe their actual responsibility. The renderer assigns color from `kind` and lays out the stages. State repository instructions as such when the project contains instructions for a host agent. A manual request and an automated decision are different roles. For example, when approval is required before publishing, show the person approving the draft and the tool publishing it as separate actions. Stop at the observed outbound action when delivery or later work cannot be checked. Keep routine implementation steps in the appendix.
+Use the [role diagram procedure](role-diagram.md) when a verified change of responsibility affects completion.
 
 ## Architecture
 
@@ -102,20 +105,6 @@ Each path names one verified transfer or sequence, with parallel peers in one st
 
 Set `architecture.primary` to `{"case":"book-checkout","path":"write"}` using the first visible case and its actual path. Show that path first, then the verified paths that reveal a distinct intake, processing step, data source, store or destination. Keep separate preparation such as index construction separate from the request that reads it. Give the primary path a `transfers` array with one short label per pair of adjacent stages, or `[]` for one stage. Use transfer labels on additional paths when they help readers follow what moves. Name components by their responsibility. If the result goes back through an earlier component, use the path's optional `return` sentence to identify how the result reaches its recipient. Put implementation products and routine branches in the appendix.
 
-### Static system map
+For new reports, supply paths only. Draw one horizontal row per distinct operation, with the primary path first. Use consecutive stages only when one hands material to the next. A separate preparation run gets its own row. Record independent writes as parallel destinations where verified. Existing models with a coordinate map can still be rendered.
 
-Use `architecture.map` to draw a shared component once where actual paths join or branch. Keep the traced paths for narrower screens. Place callers, shared processing and stores on the canvas by their actual relationship. Use only short role names, one caption per node, and a label for each transfer. Draw a double-headed link only when both directions matter and its label makes them clear. Put a short return or fallback explanation in the architecture note when drawing an extra line would obscure the main path.
-
-```json
-{
-  "nodes": [
-    {"id":"review","at":[20,35],"caption":"대출 여부 확인"},
-    {"id":"ledger","at":[400,35],"caption":"대출 기록 보관"}
-  ],
-  "links": [
-    {"id":"record","from":"review","to":"ledger","from_side":"right","to_side":"left","label":"승인 내역","label_at":[298,57]}
-  ]
-}
-```
-
-Use component IDs and integer coordinates. Each node is 176 by 68. A link attaches six units outside each side at its midpoint. Use `from_offset` or `to_offset` to adjust its position along that side when needed. For bends, add `via: [[x,y],...]` in route order. `label_at` gives the centered text anchor and baseline. Use `both: true` for the reverse arrow. Inspect the rendered desktop map and shorten, separate or reroute labels and connections that touch other content.
+Group related paths using the optional path field `group` (a Korean purpose heading). All paths are visible. In `architecture.note`, name the actual artifact passed from one feature to another. Keep an additional path when it explains a different boundary, destination or handoff. Combine paths that differ only by interface or provider when they move the same material in the same way.
