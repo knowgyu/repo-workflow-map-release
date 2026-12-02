@@ -379,18 +379,28 @@ details.flow:first-of-type { margin-top: .43rem; }
 }
 
 .table-report { color: #000; --report-ink: #000; --report-muted: #000; --report-accent: #000; --branch-ink: #000; --node-ink: #000; --result-ink: #000; }
-.table-report .case-index { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1.2rem; padding: .85rem 0; border-block: 1px solid #d3e0df; }
-.case-index h3 { font-size: 1rem; }
-.case-index ul { list-style: none; padding: 0; font-size: .94rem; }
+.table-report .case-index { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1.5rem; padding: .85rem 0; border-block: 1px solid #d3e0df; overflow: hidden; }
+.case-index > section { position: relative; }
+/* The row's leading divider falls outside the index, including after wrapping. */
+.case-index > section::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -.75rem;
+  border-inline-start: 1px solid #c4d0d1;
+}
+.case-index h3 { font-size: 1.125rem; }
+.case-index ul { list-style: none; padding: 0; font-size: 1.0625rem; }
 .case-index li { margin: .25rem 0; }
 .case-table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: start; margin-top: 1rem; }
-.case-table :is(td, th) { padding: .55rem .8rem; vertical-align: top; text-align: start; border-bottom: 1px solid #dce5e5; border-inline: 1px solid #c4d0d1; font-size: .95rem; }
+.case-table :is(td, th) { padding: .55rem .8rem; vertical-align: top; text-align: start; border-bottom: 1px solid #dce5e5; font-size: 1rem; }
 .table-report .summary { font-weight: 600; font-size: 1.22rem; }
 .case-table thead { background: #d9e3e6; }
 .case-table thead th:nth-child(1) { width: 19%; }
 .case-table thead th:nth-child(2) { width: 22%; }
 .case-table thead th:nth-child(3) { width: 35%; }
 .case-table th[scope=rowgroup], .path-family > h3 { background: #edf3f3; padding: .35rem .8rem; font-size: .93rem; }
+.case-table th[scope=rowgroup] { font-size: 1rem; }
 .case-table td:last-child { font-weight: 560; }
 .case-table :is(small, .result-condition) { display: block; font-size: .85rem; }
 .table-report .arch-note { max-width: none; margin: .25rem 0 .85rem; }
