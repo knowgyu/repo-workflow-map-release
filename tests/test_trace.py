@@ -21,7 +21,10 @@ class WorkflowReportTest(unittest.TestCase):
         source = re.search(r"^    \{\n(.*?)^    \}", example, re.S | re.M)[0]
         self.model = json.loads(source)
         # Exercise the earlier v5 shape unless a test opts into grouped reports.
-        self.model.pop("opening")
+        self.model.pop("layout")
+        self.model["architecture"].pop("connections")
+        self.model["scenarios"][0].pop("description")
+        self.model.pop("opening", None)
         self.model.pop("use_case_groups")
         self.model["architecture"].pop("primary")
         self.model["architecture"]["paths"][0].pop("transfers")
@@ -42,19 +45,30 @@ class WorkflowReportTest(unittest.TestCase):
         model = json.loads(re.search(r"^    \{\n(.*?)^    \}", example, re.S | re.M)[0])
         with TemporaryDirectory() as directory:
             path = Path(directory) / "model.json"
-            command = [sys.executable, "-B", str(ROOT / "scripts/trace.py"), "check-model", str(path), "--require-opening"]
+            command = [sys.executable, "-B", str(ROOT / "scripts/trace.py"), "check-model", str(path), "--require-table"]
             path.write_text(json.dumps(model), encoding="utf-8")
             checked = subprocess.run(command, capture_output=True)
             self.assertEqual(checked.returncode, 0, checked.stderr)
             self.assertEqual(list(path.parent.iterdir()), [path])
-            body = render(model).split('<details class="report-appendix">')[0]
-            self.assertIn(model["scenarios"][0]["process"], body)
-            self.assertIn('<th scope="col">처리</th>', body)
-            self.assertIn('<div class="case-index">', body)
-            self.assertNotIn("<details", body.split("<body>")[1])
-            self.assertNotIn("<dt>시작</dt>", body)
-            opening = model.pop("opening")
+            reader_command = [*command[:-1], "--require-reader"]
+            self.assertEqual(subprocess.run(reader_command, capture_output=True).returncode, 0)
+            body = render(model).split('<details class="report-appendix">')[0].split("<body>")[1]
+            self.assertEqual(re.findall(r'<h2[^>]*>([^<]+)</h2>', body),
+                             ["주요 활용 사례", "기능 목록", "시스템 구성"])
+            self.assertIn(model["scenarios"][0]["description"], body)
+            self.assertIn(model["flows"][0]["title"], body)
+            self.assertIn('class="map-target"', body)
+            self.assertNotIn("<details", body)
+            del model["layout"]
+            del model["architecture"]["connections"]
+            path.write_text(json.dumps(model), encoding="utf-8")
+            self.assertNotEqual(subprocess.run(reader_command, capture_output=True).returncode, 0)
+            opening = [dict(id=model["scenarios"][0]["id"], input="신청서", action="검토", result="기록")]
+            model["opening"] = opening
+            body = render(model)
+            command[-1] = "--require-opening"
             self.assertIn('<figure class="opening-figure"', body.split("</header>")[0])
+            del model["opening"]
             path.write_text(json.dumps(model), encoding="utf-8")
             self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
             model["opening"] = [dict(opening[0], id="unknown")]

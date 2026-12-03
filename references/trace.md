@@ -1,8 +1,17 @@
 # Source tracing
 
+Work one question at a time. Search for the registered action, result field or event name. Open the matching definition and its relevant caller or consumer. Expand to configuration, another module or another repository when the active implementation, handoff or outcome is unclear. Once the caller, result and material conditions are established, record them and move to the next start. Check README examples against these findings; note any difference or prerequisite.
+
 1. **Trace each start.** Follow the caller to the last observable result. When one operation returns an identifier, selection or file for the next, verify that the receiver accepts the value produced by that caller. Record a reachable rejection or an unverified handoff if the chain breaks. Across repositories, check the outgoing operation and data against the receiving path. If inspection stops at an outbound handoff, record the transfer and where the trace stopped. Check effective configuration defaults and inputs that change the outcome, destination or next actor. For classification, trace the decision through later policy checks to its final effect. Name the input attribute and value that trigger human review. For verification, record the values and pass condition. Write each finding in `audit.json`. Use `merged` for a shared reported flow or `unresolved` where tracing stops.
 2. **Trace results back to starts.** For each runnable surface, look for displayed or returned results, previews, exports, messages and persistent changes. Inspect independently runnable utilities and implementations chosen by configuration. Link each consequential result to its start IDs in `checks` and add newly found callers to `discovered`. Read the source again if the paths disagree.
-3. **Check coverage.** Run `python scripts/trace.py audit inventory.json audit.json`. Continue when every listed or discovered start has a result or a recorded reason for stopping and the check passes.
+3. **Look for a design choice worth explaining.** Inspect the rule or boundary behind a traced result when its label leaves behavior unclear. Also check interfaces and shared policies that could change how another team uses the project. Apply the [design-choice check](#design-choice-check) to a candidate.
+4. **Check coverage.** Run `python scripts/trace.py audit inventory.json audit.json`. Continue when every listed or discovered start has a result or a recorded reason for stopping and the check passes.
+
+## Design-choice check
+
+Start with a concrete question: what qualifies for this result, what is prepared earlier, or what may be exchanged across this boundary? Follow the active caller through the deciding rule or configuration to the consumer. Check a contrasting input, setting or call path to establish the limit. A focused test can supply that contrast when its caller matches the implementation.
+
+In the existing audit finding, record the condition, the implemented choice and the observable consequence. Keep it for the report when omitting it would change the reader's expectation of the result or of what they must connect, replace or operate. Leave the optional mechanism empty if the evidence ends at an import, an example configuration or a feature label. Claims of superiority need a comparison. Quantified benefits need measurements. Author intent needs documented rationale.
 
 ## Private working files
 

@@ -1,6 +1,5 @@
 """Package the standalone comparison page with local v5 report data."""
 import argparse
-from base64 import b64encode
 from html import escape
 import json
 from pathlib import Path
@@ -50,13 +49,6 @@ def main():
         page = page.replace(EMPTY_SAMPLE, EMPTY_SAMPLE.replace("[]", payload))
         if args.label:
             page = page.replace('<p id="dataset-label"></p>', f'<p id="dataset-label">{escape(args.label)}</p>')
-        fonts = ROOT / "assets" / "fonts"
-        font = b64encode((fonts / "PretendardVariable.woff2").read_bytes()).decode("ascii")
-        style = ("@font-face{font-family:Pretendard;font-weight:45 920;font-display:swap;"
-                 f"src:url(data:font/woff2;base64,{font}) format('woff2');" + "}")
-        license_text = (fonts / "OFL.txt").read_text(encoding="utf-8")
-        page = page.replace('<style id="report-font"></style>',
-                            f'<!-- {license_text} -->\n<style id="report-font">{style}</style>')
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".tmp",
                                 dir=args.output.parent, delete=False) as handle:

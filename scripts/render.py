@@ -1,6 +1,5 @@
 """Validate a workflow model and render one offline, source-free HTML report."""
 import argparse
-from base64 import b64encode
 from html import escape
 import json
 from pathlib import Path
@@ -64,7 +63,7 @@ def validate(model):
         required += ("architecture", "groups") if grouped else ("architecture",)
         if version >= 4:
             required += ("scenarios",)
-        fields(model, required, "model", ("use_case_basis", "work_handoff", "use_case_groups", "opening") if version >= 5 else ())
+        fields(model, required, "model", ("use_case_basis", "work_handoff", "use_case_groups", "opening", "layout") if version >= 5 else ())
         validate_architecture(model["architecture"], grouped, overview="use_case_groups" in model)
     else:
         fields(model, required, "model", ("example",))
@@ -106,6 +105,16 @@ def validate(model):
         validate_scenarios(model)
     if "use_case_groups" in model:
         validate_use_case_groups(model)
+    if "layout" in model:
+        if model["layout"] != "reader" or "use_case_groups" not in model:
+            raise ValueError("layout: reader requires grouped cases")
+        if "opening" in model or "map" in model["architecture"]:
+            raise ValueError("layout: reader uses the abstract and component connections")
+        for case in model["scenarios"]:
+            if not case.get("description"):
+                raise ValueError(f"scenario {case['id']}: supply a reader-facing description")
+        if "connections" not in model["architecture"]:
+            raise ValueError("layout: supply architecture.connections for the reader diagram")
     if "opening" in model:
         validate_opening(model)
     if "example" in model:
@@ -329,7 +338,7 @@ def validate_groups(model):
 
 def validate_architecture(arch, current=False, *, overview=False):
     required = ("components", "paths", "primary") if overview else ("components", "paths")
-    fields(arch, required, "architecture", ("note", "map") if overview else ("note",))
+    fields(arch, required, "architecture", ("note", "map", "connections") if overview else ("note",))
     if "note" in arch:
         strings(arch, ("note",), "architecture")
     nodes = set()
@@ -376,6 +385,21 @@ def validate_architecture(arch, current=False, *, overview=False):
             strings(path, ("return",), at)
     if used != nodes:
         raise ValueError("architecture: each component needs a path")
+    if "connections" in arch:
+        links = arch["connections"]
+        if not isinstance(links, list):
+            raise ValueError("architecture.connections: expected a list")
+        connected = set()
+        for index, link in enumerate(links):
+            at = f"architecture.connections[{index}]"
+            fields(link, ("from", "to", "label"), at)
+            strings(link, ("from", "to", "label"), at)
+            for endpoint in (link["from"], link["to"]):
+                if endpoint not in nodes:
+                    raise ValueError(f"{at}: unknown component {endpoint!r}")
+                connected.add(endpoint)
+        if len(nodes) > 1 and connected != nodes:
+            raise ValueError("architecture.connections: include each mapped component")
     if overview:
         primary = arch["primary"]
         fields(primary, ("case", "path"), "architecture.primary")
@@ -491,6 +515,13 @@ def render_architecture(model):
         return ""
     nodes = {node["id"]: node for node in arch["components"]}
     note = f'<p class="arch-note">{escape(arch["note"])}</p>' if "note" in arch else ""
+    if model.get("layout") == "reader":
+        diagram = render_connections(arch["connections"], nodes)
+        notes = "".join(f'<p class="mechanism-note"><strong>{escape(path["title"])}</strong> '
+                        f'{escape(path["mechanism"])}</p>' for path in arch["paths"] if path.get("mechanism"))
+        handoff = render_work_handoff(model["work_handoff"]) if "work_handoff" in model else ""
+        return ('<section class="architecture" aria-labelledby="architecture-title">'
+                f'<h2 id="architecture-title">시스템 구성</h2>{note}{diagram}{notes}{handoff}</section>')
     if "map" in arch:
         fallback = render_architecture_lanes(arch["paths"], nodes)
         return ('<section class="architecture" aria-labelledby="architecture-title">'
@@ -516,6 +547,25 @@ def render_architecture(model):
     implementations = render_implementations(arch["components"]) if model["version"] < 5 else ""
     impl = f'<details class="implementation"><summary>현재 구현</summary>{implementations}</details>' if implementations else ""
     return '<section class="architecture"><h2>시스템 구성</h2>' + rows + note + impl + '</section>'
+
+
+def render_connections(links, nodes):
+    """Group incoming transfers so each shared destination appears once."""
+    if not links:
+        return render_component(next(iter(nodes.values())), role_name=True)
+    incoming = {}
+    for link in links:
+        incoming.setdefault(link["to"], []).append(link)
+    blocks = []
+    for target, sources in incoming.items():
+        rows = "".join(
+            f'<div class="map-source">{render_component(nodes[link["from"]], role_name=True)}'
+            f'<span class="map-transfer">{escape(link["label"])} <b aria-hidden="true">→</b></span></div>'
+            for link in sources
+        )
+        blocks.append(f'<div class="map-group"><div>{rows}</div><div class="map-target">'
+                      f'{render_component(nodes[target], role_name=True)}</div></div>')
+    return '<div class="reader-map" aria-label="구성요소 간 자료 전달">' + "".join(blocks) + '</div>'
 
 
 def render_architecture_lanes(paths, nodes):
@@ -661,6 +711,30 @@ def render_use_cases(model, routes):
     return f'<div class="use-case-map has-basis">{root}<ul class="use-case-list">{cases}</ul></div>'
 
 
+def render_reader_sections(model):
+    stories = "".join(f'<div><dt>{escape(case["title"])}</dt><dd>{escape(case["description"])}</dd></div>'
+                      for case in model["scenarios"])
+    flows = {flow["id"]: flow for flow in model["flows"]}
+    bodies = []
+    for group in model["groups"]:
+        rows = []
+        for number, flow_id in enumerate(group["flows"]):
+            flow = flows[flow_id]
+            heading = (f'<th scope="rowgroup" rowspan="{len(group["flows"])}">{escape(group["title"])}</th>'
+                       if number == 0 else "")
+            results = "".join(route_result(route, conditional=len(flow["routes"]) > 1) for route in flow["routes"])
+            limits = "".join(f'<small>{escape(limit)}</small>' for limit in flow.get("constraints", []))
+            rows.append(f'<tr>{heading}<th scope="row">{escape(flow["title"])}</th>'
+                        f'<td>{escape(flow["input"])}{limits}</td><td>{results}</td></tr>')
+        bodies.append('<tbody>' + "".join(rows) + '</tbody>')
+    return ('<section aria-labelledby="cases-title"><h2 id="cases-title">주요 활용 사례</h2>'
+            f'<dl class="reader-stories">{stories}</dl></section>'
+            '<section aria-labelledby="features-title"><h2 id="features-title">기능 목록</h2>'
+            '<table class="reader-features"><thead><tr><th scope="col">구분</th><th scope="col">기능</th>'
+            '<th scope="col">입력·조건</th><th scope="col">결과</th></tr></thead>'
+            + "".join(bodies) + '</table></section>')
+
+
 def render_case_table(model, routes):
     cases = {case["id"]: case for case in model["scenarios"]}
     index = []
@@ -742,6 +816,8 @@ def render_adoption(adoption):
 
 
 def render_overview(model, routes):
+    if model.get("layout") == "reader":
+        return render_reader_sections(model)
     if "use_case_groups" in model:
         return ('<section class="scenarios" aria-labelledby="scenarios-title">'
                 '<h2 id="scenarios-title">유즈케이스</h2>'
@@ -848,10 +924,6 @@ def render_groups(model, routes):
 def render(model):
     assets = Path(__file__).resolve().parent.parent / "assets"
     style = (assets / "report.css").read_text(encoding="utf-8")
-    font = b64encode((assets / "fonts" / "PretendardVariable.woff2").read_bytes()).decode("ascii")
-    license_text = (assets / "fonts" / "OFL.txt").read_text(encoding="utf-8")
-    font_css = ("@font-face{font-family:Pretendard; font-weight:45 920; font-display:swap;"
-                f"src:url(data:font/woff2;base64,{font}) format('woff2');" + "}")
     payload = json.dumps(model, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     title = escape(model["project"])
     routes = route_index(model)
@@ -869,13 +941,14 @@ def render(model):
     else:
         content = "".join(render_flow(flow) for flow in model["flows"])
     page_class = ' class="table-report"' if grouped_overview and "process" in model["scenarios"][0] else ""
+    if model.get("layout") == "reader":
+        page_class = ' class="table-report reader-report"'
     return f"""<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title}</title><style>{font_css}\n{style}</style></head>
+<title>{title}</title><style>{style}</style></head>
 <body><main{page_class}><header><h1>{title}</h1>
 <p{summary_style}>{escape(model['summary'])}</p>{render_opening(model.get("opening"))}</header>{scenarios}{handoff}{render_architecture(model)}
 {content}</main>
-<!-- {license_text} -->
 <script id="workflow-model" type="application/json">{payload}</script>
 <script>
 function revealTarget() {{

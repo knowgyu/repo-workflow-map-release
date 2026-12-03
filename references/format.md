@@ -1,14 +1,15 @@
 # Workflow map format, version 5
 
-Use exactly the keys below. Write all report text, including diagram labels and appendix notes, in plain Korean. Keep public proper names and standard technical terms where they help identify the component. Use a descriptive title if the project's name is private, and refer to private systems, teams and accounts by their role. These rules apply to the embedded JSON as well as the page. IDs are local lowercase ASCII slugs (letters first, then letters, digits or hyphens). IDs are unique within their sibling arrays. A node address is qualified by its flow and route so separate projects can reuse the same short IDs. The HTML embeds the model as JSON in the element with ID `workflow-model`.
+Use exactly the keys below. Write Korean prose, labels and appendix notes. Keep familiar technical terms in their usual form (API, CLI, 캐시, 벡터 DB). Explain an unfamiliar term by what it does in this project when that helps the reader. Keep public proper names; use a descriptive title if the project's name is private, and refer to private systems, teams and accounts by their role. These rules apply to the embedded JSON as well as the page. IDs are local lowercase ASCII slugs (letters first, then letters, digits or hyphens). IDs are unique within their sibling arrays. A node address is qualified by its flow and route so separate projects can reuse the same short IDs. The HTML embeds the model as JSON in the element with ID `workflow-model`.
 
     {
       "version": 5,
+      "layout": "reader",
       "project": "도서 대출 관리",
       "summary": "도서 대출 신청을 검토하고 대출 내역을 기록하는 도구. 담당자가 신청을 열어 대출 가능한 책인지 확인하고 승인하면, 장부에 빌려준 책과 반납 기한이 함께 남는다.",
-      "opening": [{"id":"book-checkout","input":"대출 신청서","action":"담당자 승인 후 장부에 기록","result":"대출 도서와 반납 기한"}],
       "scenarios": [{
         "id": "book-checkout", "title": "도서 대출 승인",
+        "description": "담당자가 신청을 열어 대출 가능 여부를 확인한다. 승인하면 빌려준 책과 반납 기한이 장부에 남는다.",
         "input": "접수된 대출 신청", "process": "대출 가능 여부 확인 후 신청 승인",
         "adoption": {"source":{"status":"implemented","text":"도서 목록과 대출 기록"},"conditions":[]},
         "steps": ["관리자가 접수된 신청을 연다.", "도서가 대출 가능한지 확인하고 승인한다."],
@@ -18,6 +19,7 @@ Use exactly the keys below. Write all report text, including diagram labels and 
       "architecture": {
         "primary": {"case":"book-checkout","path":"write"},
         "components": [{"id":"review","name":"신청 검토","role":"승인·반려 처리"},{"id":"ledger","name":"대출 장부","role":"승인 내역 저장","technology":"관계형 DB","implementation":"SQLite 파일에 승인 내역 보관"}],
+        "connections": [{"from":"review","to":"ledger","label":"승인 내역"}],
         "paths": [{"id":"write","title":"승인 기록","stages":[["review"],["ledger"]],"transfers":["승인 내역"]}]
       },
       "groups": [{"id":"loans","title":"도서 대출","summary":"관리자가 신청을 검토하고 승인 내역을 장부에 남긴다.","flows":["review"],"highlights":["review.returned"]}],
@@ -58,21 +60,11 @@ Prefer a few short actions per route. Semantic comparison can use the trigger, i
 
 ## First screen
 
-Use the cases selected in [case selection](cases.md).
+For new reports set `layout` to `reader`. The renderer supplies the centered title, inset justified abstract, cases, feature table, component diagram and collapsed appendix. The abstract is the entire introduction.
 
-Use **개조식** for diagram labels and table cells. Prefer short action or result phrases with a concrete object. Keep particles and use `-함`, `-됨` or a short clause when needed to show who acts, a condition or an uncertain result. The abstract uses connected Korean prose. Keep implementation detail in the appendix.
-
-| Field | Example |
-| --- | --- |
-| Process | 대출 가능 여부 확인 후 신청 승인 |
-| Output | 대출 도서와 반납 기한이 담긴 승인 기록 |
-| External boundary | 인쇄 요청 접수 · 실제 출력 여부 확인 필요 |
-
-Write `summary` and `opening` from the [opening evidence](opening.md). Keep related features in the purpose index. Preserve the meaning of conditions when shortening: “승인 후 발송” only fits if approval is required and sending is verified.
-
-Supply at least one scenario. Put the selected opening case first. List all scenario IDs once, in that order, in `use_case_groups` such as `[{"id":"loans","title":"도서 대출","cases":["book-checkout"]}]`. Keep the same Korean case title in the group and paths that explain it. A route can appear as the result of only one scenario. A scenario's `steps` describe one run from the initiating actor or event up to the action that produces the result. Include approvals, changes of responsibility, and transitions between automatic work and required manual action that affect completion.
-
-For every new grouped report, use `input` for the actual request or material and `process` for one concise Korean action phrase describing the action that turns it into the result. Output comes from the final route: state the artifact, recipient or observable state. Distinguish submission from delivery. Place a material qualification in the result when omitting it would overstate the outcome. Keep setup, retries, version checks and routine branches in the appendix. Use the static purpose index followed by the full table; every selected case is visible. Older grouped reports with `description` or `overview_condition` retain their original layout.
+- **Cases.** Write `summary` using the [opening procedure](opening.md). Use a familiar feature name for each case title. In `description`, illustrate what the user or caller does and what the result lets them see or do. Preserve material conditions and qualifications. Put cases in reader order and include each ID once in `use_case_groups[].cases`. Keep detailed steps in the appendix.
+- **Features.** The table lists every traced flow in `groups[].flows` order, including supporting operations that did not warrant a case. Use its title, input, constraints and route outcomes as standalone cells. Name the recipient or observable result and distinguish requests from confirmed delivery. Use short phrases for cells and diagram labels.
+- **Data for comparison.** Keep the case's input, process, steps, adoption and route references in the model. A route may serve as the result of only one scenario.
 
 Use the optional scenario `alternative_result` only when a second branch changes a core deliverable or its destination. Reference a distinct `flow.route` from the same flow as the final route. Keep it out of the scenario's `routes` and `preparation`. The renderer shows both results with their conditions and verification status. For example, work delivered on an integration branch may instead end with a pull request ready for review. Keep routine exceptions in the appendix.
 
@@ -99,16 +91,16 @@ Use the [role diagram procedure](role-diagram.md) when a verified change of resp
 
 ## Mechanism
 
-Use the optional `architecture.paths[].mechanism` for one short Korean sentence directly beneath the relevant path. Trace a consequential rule or implementation choice from the caller to the data it reads and the action it changes. Check what work happens before a request, on a request, or when the underlying data changes. Publish the concrete condition and behavior when it explains something the component labels leave out. Example: “파일명은 미리 색인하고, 검색 요청은 저장된 색인에서 조회.” Save the basis in the existing audit finding. Omit the line when the trace yields only a library name, a repeated label or an unverified benefit. Usually one line in the report is enough.
+For a verified [design choice](trace.md#design-choice-check), use `architecture.paths[].mechanism` to state its rule and consequence in one Korean sentence under the relevant path. Put a condition that affects a user's choice in the case's adoption details. Leave the mechanism absent when the diagram already explains the behavior.
 
 ## Architecture
+
+Choose the visual from the reader's question. A table supports a lookup such as which inputs a function accepts. An architecture path should reveal a relationship the lookup leaves open: when data becomes available, which component reads it, or who receives a result. For preparation and later use, label each path by its trigger and use the same name for their shared data. Draw an arrow only for a verified transfer or sequence. Place the condition or material beside the handoff it qualifies. If the cases already answer the question, omit a duplicate illustration.
 
 Use a public role name and short technical responsibility. Use `technology` for a category such as 관계형 DB, 벡터 DB, 브라우저 저장소 or 임베딩. Put concrete database and model names in `implementation`. When an internal component has both fields, the diagram label comes from `technology`. If a public integration defines the work's input or destination, set `external: true` and keep its name in the diagram. Use `implementation` for the verified product, adapter and conditions. Alternatives need evidence of a working adapter or configuration.
 
 Each path names one verified transfer or sequence, with parallel peers in one stage. Keep component labels readable at desktop width. Split a long exchange at an intermediate result, such as search candidates or retrieved evidence, and describe the repeated calls in the appendix. One-stage paths are valid for a single-component tool. An optional `architecture.note` records useful operating boundaries. Versions 1–4 can still be rendered. Versions 2–4 can still be published.
 
-Set `architecture.primary` to `{"case":"book-checkout","path":"write"}` using the first visible case and its actual path. Show that path first, then the verified paths that reveal a distinct intake, processing step, data source, store or destination. Keep separate preparation such as index construction separate from the request that reads it. Give the primary path a `transfers` array with one short label per pair of adjacent stages, or `[]` for one stage. Use transfer labels on additional paths when they help readers follow what moves. Name components by their responsibility. If the result goes back through an earlier component, use the path's optional `return` sentence to identify how the result reaches its recipient. Put implementation products and routine branches in the appendix.
+For new reports, list verified component-to-component transfers in `architecture.connections`, each with `from`, `to` (component IDs) and `label` (the data or request). The renderer draws an arrow toward the recipient and groups incoming transfers at shared destinations. Use both directions only for confirmed requests and replies. Include every diagram component. Use an empty array for a single component with no transfers.
 
-For new reports, supply paths only. Draw one horizontal row per distinct operation, with the primary path first. Use consecutive stages only when one hands material to the next. A separate preparation run gets its own row. Record independent writes as parallel destinations where verified. Existing models with a coordinate map can still be rendered.
-
-Group related paths using the optional path field `group` (a Korean purpose heading). All paths are visible. In `architecture.note`, name the actual artifact passed from one feature to another. Keep an additional path when it explains a different boundary, destination or handoff. Combine paths that differ only by interface or provider when they move the same material in the same way.
+Keep `paths` for traceability. Set `primary` to the first case and its verified path. Put one material label per adjacent stage in that path's `transfers` or use an empty array for a single stage. Keep preparation and later use in separate paths. Use the optional `return` for a verified response and `mechanism` for a rule worth explaining. Existing models without the reader layout retain their earlier presentation.
