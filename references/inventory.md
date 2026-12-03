@@ -4,7 +4,7 @@ Identify the runnable apps, services, libraries and command families from manife
 
 Inspect registrations for screens, commands, jobs, subscriptions and operational controls. Take each mode from the immediate caller: `manual`, `startup`, `event`, `scheduled` or `internal`. Registering a listener at startup and handling its later event are separate starts.
 
-Write UTF-8 `inventory.json` in the private working directory. Use distinct lowercase ASCII IDs and shareable action descriptions.
+Write UTF-8 `inventory.json` in the private working directory. Use distinct IDs matching `[a-z][a-z0-9-]*` and shareable action descriptions. Copy the chosen IDs into later references.
 
     {"starts":[
       {"id":"submit","action":"주문 제출","mode":"manual"},
