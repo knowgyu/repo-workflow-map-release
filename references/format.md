@@ -5,7 +5,7 @@ Use exactly the keys below. Write all report text, including diagram labels and 
     {
       "version": 5,
       "project": "도서 대출 관리",
-      "summary": "담당자가 대출 신청을 승인하면 도서와 반납 기한을 장부에 기록하는 도구",
+      "summary": "도서 대출 신청을 검토하고 대출 내역을 기록하는 도구. 담당자가 신청을 열어 대출 가능한 책인지 확인하고 승인하면, 장부에 빌려준 책과 반납 기한이 함께 남는다.",
       "opening": [{"id":"book-checkout","input":"대출 신청서","action":"담당자 승인 후 장부에 기록","result":"대출 도서와 반납 기한"}],
       "scenarios": [{
         "id": "book-checkout", "title": "도서 대출 승인",
@@ -60,11 +60,10 @@ Prefer a few short actions per route. Semantic comparison can use the trigger, i
 
 Use the cases selected in [case selection](cases.md).
 
-Use **개조식** for diagram labels and table cells. Prefer short action or result phrases with a concrete object. Keep particles and use `-함`, `-됨` or a short clause when needed to show who acts, a condition or an uncertain result. Keep detailed explanations and complete sentences in the appendix.
+Use **개조식** for diagram labels and table cells. Prefer short action or result phrases with a concrete object. Keep particles and use `-함`, `-됨` or a short clause when needed to show who acts, a condition or an uncertain result. The abstract uses connected Korean prose. Keep implementation detail in the appendix.
 
 | Field | Example |
 | --- | --- |
-| Introduction | 담당자가 대출 신청을 승인하면 도서와 반납 기한을 장부에 기록하는 도구 |
 | Process | 대출 가능 여부 확인 후 신청 승인 |
 | Output | 대출 도서와 반납 기한이 담긴 승인 기록 |
 | External boundary | 인쇄 요청 접수 · 실제 출력 여부 확인 필요 |

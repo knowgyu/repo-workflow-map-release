@@ -40,8 +40,10 @@ def members(obj, key, at, allow_empty=False):
     for index, value in enumerate(values):
         loc = f"{at}.{key}[{index}]"
         slug = value.get("id") if isinstance(value, dict) else None
-        if not isinstance(slug, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", slug) or slug in seen:
-            raise ValueError(f"{loc}: invalid or repeated id")
+        if not isinstance(slug, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", slug):
+            raise ValueError(f"{loc}.id: expected [a-z][a-z0-9-]*, got {slug!r}")
+        if slug in seen:
+            raise ValueError(f"{loc}.id: repeated id {slug!r}")
         seen.add(slug)
         yield value, loc
 
@@ -278,8 +280,9 @@ def validate_use_case_groups(model):
     for case in model["scenarios"]:
         if not case.get("input") or case.get("appendix_only"):
             raise ValueError(f'Case {case["id"]}: grouped reports require a visible case with a starting input')
-    if model["architecture"]["primary"]["case"] != cases[0]:
-        raise ValueError("architecture.primary.case: select the first use case")
+    primary_case = model["architecture"]["primary"]["case"]
+    if primary_case != cases[0]:
+        raise ValueError(f"architecture.primary.case: select the first use case {cases[0]!r}, got {primary_case!r}")
 
 
 def validate_adoption(adoption, at):
@@ -349,18 +352,26 @@ def validate_architecture(arch, current=False, *, overview=False):
         stages = path["stages"]
         if not isinstance(stages, list) or not stages:
             raise ValueError(f"{at}: expected at least one component stage")
-        for stage in stages:
-            if not isinstance(stage, list) or not stage or not all(isinstance(n, str) and n in nodes for n in stage):
-                raise ValueError(f"{at}: stage must reference existing components")
+        for index, stage in enumerate(stages):
+            if not isinstance(stage, list) or not stage:
+                raise ValueError(f"{at}.stages[{index}]: expected a nonempty list of component IDs")
+            for node_id in stage:
+                if not isinstance(node_id, str) or node_id not in nodes:
+                    raise ValueError(f"{at}.stages[{index}]: unknown component {node_id!r}, available: {sorted(nodes)}")
             if len(stage) != len(set(stage)):
                 raise ValueError(f"{at}: repeated component in one stage")
             used.update(stage)
         strings(path, (key for key in ("group", "mechanism") if key in path), at)
         if "transfers" in path:
             transfers = path["transfers"]
-            if (not isinstance(transfers, list) or len(transfers) != len(stages) - 1
-                    or not all(isinstance(label, str) and label.strip() for label in transfers)):
-                raise ValueError(f"{at}.transfers: describe each handoff between adjacent stages")
+            expected = len(stages) - 1
+            if not isinstance(transfers, list):
+                raise ValueError(f"{at}.transfers: expected a list of {expected} handoff labels")
+            if len(transfers) != expected:
+                raise ValueError(f"{at}.transfers: expected length {expected} for {len(stages)} stages, got {len(transfers)}")
+            for index, label in enumerate(transfers):
+                if not isinstance(label, str) or not label.strip():
+                    raise ValueError(f"{at}.transfers[{index}]: name the material passed between these stages")
         if "return" in path:
             strings(path, ("return",), at)
     if used != nodes:

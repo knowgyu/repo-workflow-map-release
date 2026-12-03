@@ -200,6 +200,17 @@ class WorkflowReportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "require a visible case"):
             validate(self.model)
 
+    def test_invalid_path_names_the_field_and_expected_repair(self):
+        self.grouped_overview()
+        path = self.model["architecture"]["paths"][0]
+        path["transfers"] = []
+        with self.assertRaisesRegex(ValueError, r"paths\[0\]\.transfers: expected length 1 for 2 stages, got 0"):
+            validate(self.model)
+        path["transfers"] = ["대출 내역"]
+        path["stages"][1] = ["absent"]
+        with self.assertRaisesRegex(ValueError, r"paths\[0\]\.stages\[1\]: unknown component 'absent'"):
+            validate(self.model)
+
     def test_grouped_publication_rejects_unaccounted_and_mislabeled_results(self):
         self.grouped_overview()
         check = self.audit["checks"][1]
