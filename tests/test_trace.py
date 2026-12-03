@@ -83,6 +83,27 @@ class WorkflowReportTest(unittest.TestCase):
             path.write_text(json.dumps(model), encoding="utf-8")
             self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
 
+    def test_reader_keeps_supporting_features_and_shared_receivers_visible(self):
+        spec = (ROOT / "references/format.md").read_text(encoding="utf-8")
+        model = json.loads(re.search(r"^    \{\n(.*?)^    \}", spec, re.S | re.M)[0])
+        extra = copy.deepcopy(model["flows"][0])
+        extra.update(id="restore", title="장부 복구")
+        model["flows"].append(extra)
+        model["groups"][0]["flows"].append("restore")
+        arch = model["architecture"]
+        arch["components"].append({"id": "backup", "name": "백업", "role": "보관 사본"})
+        arch["paths"].append({"id": "restore", "title": "복구", "stages": [["backup"], ["ledger"]]})
+        arch["connections"].append({"from": "backup", "to": "ledger", "label": "복구 자료"})
+        validate(model)
+        before_appendix = render(model).split("<body>")[1].split('<details class="report-appendix">')[0]
+        self.assertNotIn("장부 복구", before_appendix.split('id="features-title"')[0])
+        self.assertIn("장부 복구", before_appendix)
+        self.assertEqual(before_appendix.count('class="map-target"'), 1)
+        self.assertEqual(before_appendix.count('class="map-source"'), 2)
+        arch["connections"][-1]["to"] = "unknown"
+        with self.assertRaisesRegex(ValueError, "unknown component"):
+            validate(model)
+
     def test_startup_cannot_be_added_to_manual_flow(self):
         reconcile(self.inventory, self.audit, self.model)
         self.model["flows"][0]["activation"].append("startup")
