@@ -258,8 +258,6 @@ summary:hover { color: var(--report-accent); }
 .system-map-node text { fill: var(--report-ink); font-size: 18px; font-weight: 670; }
 .system-map-node .system-map-caption { fill: var(--report-muted); font-size: 15px; font-weight: 430; }
 .system-map-fallback { display: none; }
-.architecture-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .75rem; }
-.architecture-heading p { color: var(--report-accent); font-size: .9rem; }
 .overview-architecture .lane { margin-top: .85rem; row-gap: .4rem; align-items: start; }
 .overview-architecture .lane h3 { font-size: 1rem; }
 .overview-architecture .lane > .architecture-return { grid-column: 2; margin-top: 0; }
