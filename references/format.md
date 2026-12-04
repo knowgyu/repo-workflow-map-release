@@ -10,6 +10,7 @@ Use exactly the keys below. Write Korean prose, labels and appendix notes. Keep 
       "scenarios": [{
         "id": "book-checkout", "title": "도서 대출 승인",
         "description": "담당자가 신청을 열어 대출 가능 여부를 확인한다. 승인하면 빌려준 책과 반납 기한이 장부에 남는다.",
+        "visual": {"kind":"sample","caption":"대출 기록 예시","lines":["대출 도서 · 어린 왕자","반납 기한 · 6월 17일"]},
         "input": "접수된 대출 신청", "process": "대출 가능 여부 확인 후 신청 승인",
         "adoption": {"source":{"status":"implemented","text":"도서 목록과 대출 기록"},"conditions":[]},
         "steps": ["관리자가 접수된 신청을 연다.", "도서가 대출 가능한지 확인하고 승인한다."],

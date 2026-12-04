@@ -28,7 +28,7 @@ class WorkflowReportTest(unittest.TestCase):
         self.model.pop("use_case_groups")
         self.model["architecture"].pop("primary")
         self.model["architecture"]["paths"][0].pop("transfers")
-        for key in ("input", "process", "adoption"):
+        for key in ("input", "process", "adoption", "visual"):
             self.model["scenarios"][0].pop(key)
         routes = self.model["flows"][0]["routes"]
         routes[0]["outcome"] = "대출 기록에 도서와 반납 기한이 남는다."
@@ -44,6 +44,7 @@ class WorkflowReportTest(unittest.TestCase):
         source = (ROOT / "references" / "format.md").read_text(encoding="utf-8")
         model = json.loads(re.search(r"^    \{\n(.*?)^    \}", source, re.S | re.M)[0])
         case = model["scenarios"][0]
+        del case["visual"]  # Exercise the traced-result fallback before adding illustrations.
         other = dict(case, id="return-request", routes=["review.returned"])
         model["scenarios"].append(other)
         model["use_case_groups"].append(dict(id="followup", title="신청 결과 확인", cases=[other["id"]]))
@@ -134,10 +135,14 @@ class WorkflowReportTest(unittest.TestCase):
             self.assertEqual(re.findall(r'<h2[^>]*>([^<]+)</h2>', body),
                              ["주요 활용 사례", "시스템 구성", "기능 목록"])
             self.assertIn(model["scenarios"][0]["description"], body)
+            visual = model["scenarios"][0]["visual"]
+            for text in (visual["caption"], *visual["lines"]):
+                self.assertIn(text, body)
             self.assertIn(model["flows"][0]["title"], body)
             self.assertIn('class="map-target"', body)
             self.assertNotIn("<details", body)
             del model["layout"]
+            del model["scenarios"][0]["visual"]
             del model["architecture"]["connections"]
             path.write_text(json.dumps(model), encoding="utf-8")
             self.assertNotEqual(subprocess.run(reader_command, capture_output=True).returncode, 0)
