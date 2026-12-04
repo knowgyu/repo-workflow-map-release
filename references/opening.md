@@ -13,6 +13,6 @@
 
 ## Read the sections in order
 
-Read the sections in order. A case can illustrate how someone uses the feature named in its heading. The feature table gives its scope; the system diagram explains how its result becomes available.
+Read the abstract, then each case heading. What can the reader still reasonably ask about using it? In the description, answer with a checked detail: what the person chooses, what they see in the result, or what the caller can do with it. One detail is enough when it resolves the question. A short feature name can stand as the heading.
 
-Where the connection is missing, supply the actor, the material transferred or the condition that explains the change. Where two sections answer the same question, keep the detail where it helps the reader act. A clear heading can introduce a new, independent purpose on its own.
+Let the feature table answer questions about supported inputs, conditions and outcomes. Let the diagram explain which components make that outcome possible and what passes between them. Reuse the name of the thing the reader already knows. An independent purpose can start under its own heading.
