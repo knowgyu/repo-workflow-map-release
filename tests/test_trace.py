@@ -51,8 +51,17 @@ class WorkflowReportTest(unittest.TestCase):
         result["unverified_completion"] = "신청자가 사유를 읽었는지"
         section = render(model).split('aria-labelledby="cases-title">', 1)[1].split("</section>", 1)[0]
         self.assertEqual(section.count('class="reader-story"'), 2)
-        self.assertEqual(section.count('class="story-group"'), 2)
-        self.assertNotIn('class="case-visual"', section)
+        self.assertNotIn('class="story-group"', section)
+        self.assertEqual(section.count('<h3 id="story-'), 2)
+        third = dict(case, id="third-case")
+        model["scenarios"].append(third)
+        model["use_case_groups"][1]["cases"].append(third["id"])
+        grouped = render(model).split('aria-labelledby="cases-title">', 1)[1].split("</section>", 1)[0]
+        self.assertEqual(grouped.count('class="story-group"'), 1)
+        self.assertEqual(grouped.count('<h4 id="story-'), 2)
+        self.assertEqual(section.count('class="case-visual"'), 2)
+        self.assertEqual(section.count('class="case-outcome"'), 2)
+        self.assertEqual(section.count(result["unverified_completion"]), 1)
         self.assertNotIn('class="story-path"', section)
         self.assertIn(result["unverified_completion"], section)
         examples = [
@@ -65,7 +74,8 @@ class WorkflowReportTest(unittest.TestCase):
         for visual in examples:
             case["visual"] = visual
             body = render(model).split('<details class="report-appendix">')[0].split("<body>")[1]
-            self.assertEqual(body.count('class="case-visual"'), 1)
+            self.assertEqual(body.count('class="case-visual"'), 3)
+            self.assertEqual(body.count('class="case-outcome"'), 2)
             self.assertIn(visual["caption"], body)
             self.assertNotIn("<기록>", body)
             if visual["kind"] == "sample":
@@ -97,6 +107,17 @@ class WorkflowReportTest(unittest.TestCase):
         self.assertEqual(body.count('class="map-target"'), 1)
         self.assertEqual(body.count('class="map-transfer"'), 3)
 
+        arch["components"].append({"id": "desk", "name": "창구", "role": "기록 확인"})
+        arch["connections"].append({"from": "desk", "to": "ledger", "label": "조회 요청"})
+        arch["paths"].append({"id": "lookup", "title": "창구 조회",
+                              "stages": [["desk"], ["ledger"], ["receipt"]],
+                              "mechanism": "공유 장부 조회", "return": "결과 전달"})
+        body = render(model).split("<body>")[1].split('<details class="report-appendix">')[0]
+        self.assertEqual(body.count('class="map-chain"'), 2)
+        lookup = body.split("<h3>창구 조회</h3>", 1)[1].split("</section>", 1)[0]
+        for label in ("조회 요청", "승인 통지", "공유 장부 조회", "결과 전달"):
+            self.assertIn(label, lookup)
+
     def test_documented_draft_passes_model_only_check(self):
         example = (ROOT / "references/format.md").read_text(encoding="utf-8")
         model = json.loads(re.search(r"^    \{\n(.*?)^    \}", example, re.S | re.M)[0])
@@ -111,7 +132,7 @@ class WorkflowReportTest(unittest.TestCase):
             self.assertEqual(subprocess.run(reader_command, capture_output=True).returncode, 0)
             body = render(model).split('<details class="report-appendix">')[0].split("<body>")[1]
             self.assertEqual(re.findall(r'<h2[^>]*>([^<]+)</h2>', body),
-                             ["주요 활용 사례", "기능 목록", "시스템 구성"])
+                             ["주요 활용 사례", "시스템 구성", "기능 목록"])
             self.assertIn(model["scenarios"][0]["description"], body)
             self.assertIn(model["flows"][0]["title"], body)
             self.assertIn('class="map-target"', body)
@@ -157,6 +178,7 @@ class WorkflowReportTest(unittest.TestCase):
         self.assertIn("장부 복구", before_appendix)
         self.assertEqual(before_appendix.count('class="map-target"'), 1)
         self.assertEqual(before_appendix.count('class="map-source"'), 2)
+        self.assertIn("<h3>대출 장부 입력</h3>", before_appendix)
         arch["connections"][-1]["to"] = "unknown"
         with self.assertRaisesRegex(ValueError, "unknown component"):
             validate(model)

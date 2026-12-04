@@ -545,11 +545,9 @@ def render_architecture(model):
     note = f'<p class="arch-note">{escape(arch["note"])}</p>' if "note" in arch else ""
     if model.get("layout") == "reader":
         diagram = render_connections(arch, nodes)
-        notes = "".join(f'<p class="mechanism-note"><strong>{escape(path["title"])}</strong> '
-                        f'{escape(path["mechanism"])}</p>' for path in arch["paths"] if path.get("mechanism"))
         handoff = render_work_handoff(model["work_handoff"]) if "work_handoff" in model else ""
         return ('<section class="architecture" aria-labelledby="architecture-title">'
-                f'<h2 id="architecture-title">시스템 구성</h2>{note}{diagram}{notes}{handoff}</section>')
+                f'<h2 id="architecture-title">시스템 구성</h2>{note}{diagram}{handoff}</section>')
     if "map" in arch:
         fallback = render_architecture_lanes(arch["paths"], nodes)
         return ('<section class="architecture" aria-labelledby="architecture-title">'
@@ -587,13 +585,19 @@ def render_incoming(sources, nodes):
                    f'{render_transfer(link["label"])}</div>' for link in sources)
 
 
+def render_path_block(title, diagram, path):
+    notes = "".join(f'<p class="{style}">{escape(path[key])}</p>'
+                    for key, style in (("return", "architecture-return"), ("mechanism", "mechanism-note"))
+                    if path.get(key))
+    return f'<div class="map-path"><h3>{escape(title)}</h3>{diagram}{notes}</div>'
+
+
 def render_connections(arch, nodes):
-    """Draw checked multi-hop paths first, then group the remaining links by receiver."""
+    """A checked edge may be shared by paths. Group unplaced links by receiver."""
     links = arch["connections"]
-    if not links:
-        return render_component(next(iter(nodes.values())), role_name=True)
     remaining = list(links)
-    blocks = []
+    blocks = [] if links else [render_component(next(iter(nodes.values())), role_name=True)]
+    drawn = set()
     paths = sorted(arch["paths"], key=lambda p: p["id"] != arch["primary"]["path"])
     for path in paths:
         stages = path["stages"]
@@ -604,10 +608,12 @@ def render_connections(arch, nodes):
         pairs = [(origin, tail[0]) for origin in head] + list(zip(tail, tail[1:]))
         if len(set(pairs)) != len(pairs):
             continue
-        edges = [[link for link in remaining if (link["from"], link["to"]) == pair] for pair in pairs]
+        edges = [[link for link in links if (link["from"], link["to"]) == pair] for pair in pairs]
         if any(len(matches) != 1 for matches in edges):
             continue
         matched = [matches[0] for matches in edges]
+        if not any(edge in remaining for edge in matched):
+            continue
         if len(head) > 1:
             segments = [f'<div class="map-fan">{render_incoming(matched[:len(head)], nodes)}</div>',
                         f'<div class="map-target">{render_component(nodes[tail[0]], role_name=True)}</div>']
@@ -617,18 +623,29 @@ def render_connections(arch, nodes):
             onward = matched
         for edge in onward:
             segments.extend([render_transfer(edge["label"]), render_component(nodes[edge["to"]], role_name=True)])
-        for edge in matched:
-            remaining.remove(edge)
-        returned = f'<p class="architecture-return">{escape(path["return"])}</p>' if path.get("return") else ""
-        blocks.append(f'<div class="map-path"><h3>{escape(path["title"])}</h3>'
-                      f'<div class="map-chain">{"".join(segments)}</div>{returned}</div>')
+        remaining = [edge for edge in remaining if edge not in matched]
+        diagram = f'<div class="map-chain">{"".join(segments)}</div>'
+        blocks.append(render_path_block(path["title"], diagram, path))
+        drawn.add(path["id"])
     incoming = {}
     for link in remaining:
         incoming.setdefault(link["to"], []).append(link)
     for target, sources in incoming.items():
         rows = render_incoming(sources, nodes)
-        blocks.append(f'<div class="map-group"><div>{rows}</div><div class="map-target">'
-                      f'{render_component(nodes[target], role_name=True)}</div></div>')
+        diagram = (f'<div class="map-group"><div>{rows}</div><div class="map-target">'
+                   f'{render_component(nodes[target], role_name=True)}</div></div>')
+        origins = sorted(link["from"] for link in sources)
+        candidates = [path for path in paths if len(path["stages"]) == 2
+                      and sorted(path["stages"][0]) == origins and path["stages"][1] == [target]]
+        if len(candidates) == 1:
+            path = candidates[0]
+            blocks.append(render_path_block(path["title"], diagram, path))
+            drawn.add(path["id"])
+        else:
+            blocks.append(render_path_block(f'{nodes[target]["name"]} 입력', diagram, {}))
+    for path in paths:
+        if path["id"] not in drawn and (path.get("mechanism") or path.get("return")):
+            blocks.append(render_path_block(path["title"], "", path))
     return '<div class="reader-map" aria-label="구성요소 간 자료 전달">' + "".join(blocks) + '</div>'
 
 
@@ -775,7 +792,12 @@ def render_use_cases(model, routes):
     return f'<div class="use-case-map has-basis">{root}<ul class="use-case-list">{cases}</ul></div>'
 
 
-def render_case_visual(visual):
+def render_case_visual(case, routes):
+    visual = case.get("visual")
+    if visual is None:
+        result = render_case_results(case, routes)
+        return ('<figure class="case-visual"><figcaption>처리 결과</figcaption>'
+                f'<div class="case-outcome">{result}</div></figure>')
     kind = visual["kind"]
     if kind == "comparison":
         content = (f'<dl class="case-comparison"><div><dt>이전</dt><dd>{escape(visual["before"])}</dd></div>'
@@ -798,24 +820,29 @@ def render_reader_stories(model, routes):
     groups = model["use_case_groups"]
     parts = []
     for group in groups:
-        if len(groups) > 1:
+        show_group = len(groups) > 1 and len(group["cases"]) > 1
+        if show_group:
+            parts.append('<div class="story-family">')
             parts.append(f'<h3 class="story-group">{escape(group["title"])}</h3>')
-        heading = "h4" if len(groups) > 1 else "h3"
+        heading = "h4" if show_group else "h3"
         for case_id in group["cases"]:
             case = cases[case_id]
-            visual = render_case_visual(case["visual"]) if "visual" in case else ""
+            visual = render_case_visual(case, routes)
             final = routes[case["routes"][-1]]
             qualifier = ""
-            if case.get("alternative_result") or final["status"] != "implemented" or final.get("unverified_completion"):
+            if "visual" in case and (case.get("alternative_result") or final["status"] != "implemented"
+                                     or final.get("unverified_completion")):
                 qualifier = f'<div class="story-qualification">{render_case_results(case, routes)}</div>'
             label = f'story-{escape(case_id)}'
             parts.append(f'<article class="reader-story" aria-labelledby="{label}"><div>'
                          f'<{heading} id="{label}">{escape(case["title"])}</{heading}>'
                          f'<p>{escape(case["description"])}</p>{qualifier}</div>{visual}</article>')
+        if show_group:
+            parts.append('</div>')
     return "".join(parts)
 
 
-def render_reader_sections(model, routes):
+def render_feature_table(model):
     flows = {flow["id"]: flow for flow in model["flows"]}
     bodies = []
     for group in model["groups"]:
@@ -829,9 +856,7 @@ def render_reader_sections(model, routes):
             rows.append(f'<tr>{heading}<th scope="row">{escape(flow["title"])}</th>'
                         f'<td>{escape(flow["input"])}{limits}</td><td>{results}</td></tr>')
         bodies.append('<tbody>' + "".join(rows) + '</tbody>')
-    return ('<section aria-labelledby="cases-title"><h2 id="cases-title">주요 활용 사례</h2>'
-            f'{render_reader_stories(model, routes)}</section>'
-            '<section aria-labelledby="features-title"><h2 id="features-title">기능 목록</h2>'
+    return ('<section aria-labelledby="features-title"><h2 id="features-title">기능 목록</h2>'
             '<table class="reader-features"><thead><tr><th scope="col">구분</th><th scope="col">기능</th>'
             '<th scope="col">입력·조건</th><th scope="col">결과</th></tr></thead>'
             + "".join(bodies) + '</table></section>')
@@ -919,7 +944,8 @@ def render_adoption(adoption):
 
 def render_overview(model, routes):
     if model.get("layout") == "reader":
-        return render_reader_sections(model, routes)
+        return ('<section aria-labelledby="cases-title"><h2 id="cases-title">주요 활용 사례</h2>'
+                f'{render_reader_stories(model, routes)}</section>')
     if "use_case_groups" in model:
         return ('<section class="scenarios" aria-labelledby="scenarios-title">'
                 '<h2 id="scenarios-title">유즈케이스</h2>'
@@ -1045,6 +1071,7 @@ def render(model):
     page_class = ' class="table-report"' if grouped_overview and "process" in model["scenarios"][0] else ""
     if model.get("layout") == "reader":
         page_class = ' class="table-report reader-report"'
+        content = render_feature_table(model) + content
     return f"""<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title><style>{style}</style></head>

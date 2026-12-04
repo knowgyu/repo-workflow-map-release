@@ -15,4 +15,4 @@
 
 Read the abstract, then each case heading. What can the reader still reasonably ask about using it? In the description, answer with a checked detail: what the person chooses, what they see in the result, or what the caller can do with it. One detail is enough when it resolves the question. A short feature name can stand as the heading.
 
-Let the feature table answer questions about supported inputs, conditions and outcomes. Let the diagram explain which components make that outcome possible and what passes between them. Reuse the name of the thing the reader already knows. An independent purpose can start under its own heading.
+Follow the case into the diagram: which components produce its outcome, and what passes between them? End with the feature table for readers looking up supported inputs, conditions and outcomes. Reuse the name of the thing the reader already knows. An independent purpose can start under its own heading.
