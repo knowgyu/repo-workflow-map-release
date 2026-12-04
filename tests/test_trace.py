@@ -52,16 +52,50 @@ class WorkflowReportTest(unittest.TestCase):
         section = render(model).split('aria-labelledby="cases-title">', 1)[1].split("</section>", 1)[0]
         self.assertEqual(section.count('class="reader-story"'), 2)
         self.assertEqual(section.count('class="story-group"'), 2)
-        first, second = re.findall(r'<ol class="story-path"[^>]*>(.*?)</ol>', section)
-        self.assertIn(case["input"], first)
-        self.assertIn(case["process"], first)
-        self.assertNotIn(result["outcome"], first)
-        self.assertIn(result["outcome"], second)
-        self.assertIn(result["unverified_completion"], second)
-        for story in model["scenarios"]:
-            del story["process"]
-        section = render(model).split('class="story-path"', 1)[1].split("</ol>", 1)[0]
-        self.assertEqual(section.count("<li>"), 2)
+        self.assertNotIn('class="case-visual"', section)
+        self.assertNotIn('class="story-path"', section)
+        self.assertIn(result["unverified_completion"], section)
+        examples = [
+            {"kind": "sample", "caption": "결과 예시", "lines": ["<기록>"]},
+            {"kind": "comparison", "caption": "기한 예시", "before": "10일", "after": "17일"},
+            {"kind": "branches", "caption": "검토", "choices": [
+                {"when": "승인", "result": "기록"}, {"when": "반려", "result": "사유 표시"}]},
+            {"kind": "sequence", "caption": "인계", "steps": ["신청", "승인", "기록"]},
+        ]
+        for visual in examples:
+            case["visual"] = visual
+            body = render(model).split('<details class="report-appendix">')[0].split("<body>")[1]
+            self.assertEqual(body.count('class="case-visual"'), 1)
+            self.assertIn(visual["caption"], body)
+            self.assertNotIn("<기록>", body)
+            if visual["kind"] == "sample":
+                self.assertIn("&lt;기록&gt;", body)
+        case["visual"]["steps"] = ["신청"]
+        with self.assertRaisesRegex(ValueError, "steps"):
+            validate(model)
+
+    def test_chain_consumes_only_edges_matching_directed_stages(self):
+        spec = (ROOT / "references" / "format.md").read_text(encoding="utf-8")
+        model = json.loads(re.search(r"^    \{\n(.*?)^    \}", spec, re.S | re.M)[0])
+        arch = model["architecture"]
+        arch["components"].append({"id": "receipt", "name": "수신함", "role": "승인 기록 표시"})
+        arch["paths"][0]["stages"].append(["receipt"])
+        arch["paths"][0]["transfers"].append("승인 통지")
+        arch["connections"].append({"from": "ledger", "to": "receipt", "label": "승인 통지"})
+        for direction in ("forward", "reverse"):
+            body = render(model).split('<details class="report-appendix">')[0].split("<body>")[1]
+            self.assertEqual(body.count('class="map-chain"'), int(direction == "forward"))
+            self.assertEqual(body.count('class="map-transfer"'), 2)
+            edge = arch["connections"][-1]
+            edge["from"], edge["to"] = edge["to"], edge["from"]
+
+        arch["components"].append({"id": "catalog", "name": "목록", "role": "자료 확인"})
+        arch["paths"][0]["stages"][0].append("catalog")
+        arch["connections"].append({"from": "catalog", "to": "ledger", "label": "자료 정보"})
+        body = render(model).split("<body>")[1].split('<details class="report-appendix">')[0]
+        self.assertEqual(body.count('class="map-chain"'), 1)
+        self.assertEqual(body.count('class="map-target"'), 1)
+        self.assertEqual(body.count('class="map-transfer"'), 3)
 
     def test_documented_draft_passes_model_only_check(self):
         example = (ROOT / "references/format.md").read_text(encoding="utf-8")

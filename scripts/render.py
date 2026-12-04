@@ -219,13 +219,41 @@ def route_index(model):
             for flow in model["flows"] for route in flow["routes"]}
 
 
+def validate_case_visual(visual, at):
+    required = {"sample": ("lines",), "comparison": ("before", "after"),
+                "sequence": ("steps",), "branches": ("choices",)}
+    kind = visual.get("kind") if isinstance(visual, dict) else None
+    if not isinstance(kind, str) or kind not in required:
+        raise ValueError(f"{at}.kind: expected sample, comparison, sequence or branches")
+    fields(visual, ("kind", "caption", *required[kind]), at)
+    strings(visual, ("caption",), at)
+    if kind == "comparison":
+        strings(visual, ("before", "after"), at)
+        return
+    key = required[kind][0]
+    entries = visual[key]
+    minimum = 1 if kind == "sample" else 2
+    if not isinstance(entries, list) or len(entries) < minimum:
+        raise ValueError(f"{at}.{key}: expected at least {minimum} entries")
+    for index, entry in enumerate(entries):
+        loc = f"{at}.{key}[{index}]"
+        if kind == "branches":
+            fields(entry, ("when", "result"), loc)
+            strings(entry, ("when", "result"), loc)
+        elif not isinstance(entry, str) or not entry.strip():
+            raise ValueError(f"{loc}: expected nonempty text")
+
+
 def validate_scenarios(model):
     routes = route_index(model)
     with_map = model["version"] >= 5
     optional = ("preparation", "input", "description", "process", "alternative_result", "appendix_only", "adoption", "overview_condition") if with_map else ()
     claimed_results = set()
     for index, (scenario, at) in enumerate(members(model, "scenarios", "model")):
-        fields(scenario, ("id", "title", "steps", "routes"), at, optional)
+        extras = optional + ("visual",) if model.get("layout") == "reader" else optional
+        fields(scenario, ("id", "title", "steps", "routes"), at, extras)
+        if "visual" in scenario:
+            validate_case_visual(scenario["visual"], f"{at}.visual")
         strings(scenario, ("title",), at)
         strings(scenario, (key for key in ("input", "description", "process") if key in scenario), at)
         if "appendix_only" in scenario:
@@ -516,7 +544,7 @@ def render_architecture(model):
     nodes = {node["id"]: node for node in arch["components"]}
     note = f'<p class="arch-note">{escape(arch["note"])}</p>' if "note" in arch else ""
     if model.get("layout") == "reader":
-        diagram = render_connections(arch["connections"], nodes)
+        diagram = render_connections(arch, nodes)
         notes = "".join(f'<p class="mechanism-note"><strong>{escape(path["title"])}</strong> '
                         f'{escape(path["mechanism"])}</p>' for path in arch["paths"] if path.get("mechanism"))
         handoff = render_work_handoff(model["work_handoff"]) if "work_handoff" in model else ""
@@ -549,20 +577,56 @@ def render_architecture(model):
     return '<section class="architecture"><h2>시스템 구성</h2>' + rows + note + impl + '</section>'
 
 
-def render_connections(links, nodes):
-    """Group incoming transfers so each shared destination appears once."""
+def render_transfer(label):
+    return (f'<span class="map-transfer"><span>{escape(label)}</span>'
+            '<i aria-hidden="true"></i></span>')
+
+
+def render_incoming(sources, nodes):
+    return "".join(f'<div class="map-source">{render_component(nodes[link["from"]], role_name=True)}'
+                   f'{render_transfer(link["label"])}</div>' for link in sources)
+
+
+def render_connections(arch, nodes):
+    """Draw checked multi-hop paths first, then group the remaining links by receiver."""
+    links = arch["connections"]
     if not links:
         return render_component(next(iter(nodes.values())), role_name=True)
-    incoming = {}
-    for link in links:
-        incoming.setdefault(link["to"], []).append(link)
+    remaining = list(links)
     blocks = []
+    paths = sorted(arch["paths"], key=lambda p: p["id"] != arch["primary"]["path"])
+    for path in paths:
+        stages = path["stages"]
+        if len(stages) < 3 or any(len(stage) != 1 for stage in stages[1:]):
+            continue
+        head = stages[0]
+        tail = [stage[0] for stage in stages[1:]]
+        pairs = [(origin, tail[0]) for origin in head] + list(zip(tail, tail[1:]))
+        if len(set(pairs)) != len(pairs):
+            continue
+        edges = [[link for link in remaining if (link["from"], link["to"]) == pair] for pair in pairs]
+        if any(len(matches) != 1 for matches in edges):
+            continue
+        matched = [matches[0] for matches in edges]
+        if len(head) > 1:
+            segments = [f'<div class="map-fan">{render_incoming(matched[:len(head)], nodes)}</div>',
+                        f'<div class="map-target">{render_component(nodes[tail[0]], role_name=True)}</div>']
+            onward = matched[len(head):]
+        else:
+            segments = [render_component(nodes[head[0]], role_name=True)]
+            onward = matched
+        for edge in onward:
+            segments.extend([render_transfer(edge["label"]), render_component(nodes[edge["to"]], role_name=True)])
+        for edge in matched:
+            remaining.remove(edge)
+        returned = f'<p class="architecture-return">{escape(path["return"])}</p>' if path.get("return") else ""
+        blocks.append(f'<div class="map-path"><h3>{escape(path["title"])}</h3>'
+                      f'<div class="map-chain">{"".join(segments)}</div>{returned}</div>')
+    incoming = {}
+    for link in remaining:
+        incoming.setdefault(link["to"], []).append(link)
     for target, sources in incoming.items():
-        rows = "".join(
-            f'<div class="map-source">{render_component(nodes[link["from"]], role_name=True)}'
-            f'<span class="map-transfer">{escape(link["label"])} <b aria-hidden="true">→</b></span></div>'
-            for link in sources
-        )
+        rows = render_incoming(sources, nodes)
         blocks.append(f'<div class="map-group"><div>{rows}</div><div class="map-target">'
                       f'{render_component(nodes[target], role_name=True)}</div></div>')
     return '<div class="reader-map" aria-label="구성요소 간 자료 전달">' + "".join(blocks) + '</div>'
@@ -711,6 +775,24 @@ def render_use_cases(model, routes):
     return f'<div class="use-case-map has-basis">{root}<ul class="use-case-list">{cases}</ul></div>'
 
 
+def render_case_visual(visual):
+    kind = visual["kind"]
+    if kind == "comparison":
+        content = (f'<dl class="case-comparison"><div><dt>이전</dt><dd>{escape(visual["before"])}</dd></div>'
+                   f'<div><dt>이후</dt><dd>{escape(visual["after"])}</dd></div></dl>')
+    elif kind == "branches":
+        pairs = "".join(f'<div><dt>{escape(choice["when"])}</dt><dd>{escape(choice["result"])}</dd></div>'
+                        for choice in visual["choices"])
+        content = f'<dl class="case-choices">{pairs}</dl>'
+    elif kind == "sequence":
+        steps = "".join(f'<li>{escape(step)}</li>' for step in visual["steps"])
+        content = f'<ol class="story-path">{steps}</ol>'
+    else:
+        lines = "".join(f'<div>{escape(line)}</div>' for line in visual["lines"])
+        content = f'<div class="case-sample">{lines}</div>'
+    return f'<figure class="case-visual"><figcaption>{escape(visual["caption"])}</figcaption>{content}</figure>'
+
+
 def render_reader_stories(model, routes):
     cases = {case["id"]: case for case in model["scenarios"]}
     groups = model["use_case_groups"]
@@ -721,16 +803,15 @@ def render_reader_stories(model, routes):
         heading = "h4" if len(groups) > 1 else "h3"
         for case_id in group["cases"]:
             case = cases[case_id]
-            nodes = [escape(case["input"])]
-            if case.get("process"):
-                nodes.append(escape(case["process"]))
-            nodes.append(render_case_results(case, routes))
-            items = "".join(f'<li>{node}</li>' for node in nodes)
+            visual = render_case_visual(case["visual"]) if "visual" in case else ""
+            final = routes[case["routes"][-1]]
+            qualifier = ""
+            if case.get("alternative_result") or final["status"] != "implemented" or final.get("unverified_completion"):
+                qualifier = f'<div class="story-qualification">{render_case_results(case, routes)}</div>'
             label = f'story-{escape(case_id)}'
             parts.append(f'<article class="reader-story" aria-labelledby="{label}"><div>'
                          f'<{heading} id="{label}">{escape(case["title"])}</{heading}>'
-                         f'<p>{escape(case["description"])}</p></div>'
-                         f'<ol class="story-path" aria-label="사례 진행 순서">{items}</ol></article>')
+                         f'<p>{escape(case["description"])}</p>{qualifier}</div>{visual}</article>')
     return "".join(parts)
 
 

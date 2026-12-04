@@ -62,9 +62,22 @@ Prefer a few short actions per route. Semantic comparison can use the trigger, i
 
 For new reports set `layout` to `reader`. The renderer supplies the centered title, inset justified abstract, cases, feature table, component diagram and collapsed appendix. The abstract is the entire introduction.
 
-- **Cases.** Write `summary` using the [opening procedure](opening.md). For each independently useful job, write a familiar title and a short Korean paragraph in `description`: what the person has, what they do, and what they can decide or use afterward. For a service or library, follow the caller to the returned result. Choose a concrete detail from the trace that helps the reader picture the job. Beside the paragraph the renderer draws `input → process → final route outcome`. Write those fields as concise, standalone labels; keep decisions, recipients and verification limits accurate. The paragraph supplies context the labels alone would miss. Keep detailed steps in the appendix. Put each case ID once in `use_case_groups[].cases` in reading order.
+- **Cases.** Write `summary` using the [opening procedure](opening.md). For each independently useful job, write a familiar title and a short Korean paragraph in `description`: what the person has, what they do, and what they can decide or use afterward. For a service or library, follow the caller to the returned result. Choose a concrete detail from the trace that helps the reader picture the job. Add a [case visual](#case-visual) only when it answers a question the paragraph leaves open. Keep detailed steps in the appendix. Put each case ID once in `use_case_groups[].cases` in reading order.
 - **Features.** The table lists every traced flow in `groups[].flows` order, including supporting operations that did not warrant a case. Use its title, input, constraints and route outcomes as standalone cells. Name the recipient or observable result and distinguish requests from confirmed delivery. Use short phrases for cells and diagram labels.
 - **Data for comparison.** Keep the case's input, process, steps, adoption and route references in the model. A route may serve as the result of only one scenario.
+
+## Case visual
+
+Read the case without a picture first. If a colleague can already picture the outcome, omit `visual` and let the paragraph use the row. Otherwise choose one form based on what the reader needs to see:
+
+| Need | Optional scenario field |
+| --- | --- |
+| Recognize the returned artifact or message | `"visual":{"kind":"sample","caption":"검색 결과 예시","lines":["도서명 · 소장 위치","어린 왕자 · 문학 서가"]}` |
+| See which value changed | `"visual":{"kind":"comparison","caption":"반납 기한 예시","before":"6월 10일","after":"6월 17일"}` |
+| Follow an essential ordering or handoff | `"visual":{"kind":"sequence","caption":"승인 순서","steps":["이용자가 신청","담당자가 승인","장부에 대출 기록"]}` |
+| Distinguish actions with different outcomes | `"visual":{"kind":"branches","caption":"신청 결과","choices":[{"when":"승인","result":"대출 기록 생성"},{"when":"반려","result":"신청자에게 사유 표시"}]}` |
+
+Keep one item per sample line. Use at least two steps or choices when showing order or alternatives. Check every label, condition and output shape against the same trace as the prose. Example values are illustrative: label them 예시 in the caption and use neutral, non-identifying data. Use real field names and operations only when verified. Keep source paths, internal identifiers and raw markup out of all fields. Write any consequential outcome limit in the paragraph as well. A generic input/action/result sequence merely restates the fields already in the feature table.
 
 Use the optional scenario `alternative_result` only when a second branch changes a core deliverable or its destination. Reference a distinct `flow.route` from the same flow as the final route. Keep it out of the scenario's `routes` and `preparation`. The renderer shows both results with their conditions and verification status. For example, work delivered on an integration branch may instead end with a pull request ready for review. Keep routine exceptions in the appendix.
 
@@ -101,6 +114,6 @@ Use a public role name and short technical responsibility. Use `technology` for 
 
 Each path names one verified transfer or sequence, with parallel peers in one stage. Keep component labels readable at desktop width. Split a long exchange at an intermediate result, such as search candidates or retrieved evidence, and describe the repeated calls in the appendix. One-stage paths are valid for a single-component tool. An optional `architecture.note` records useful operating boundaries. Versions 1–4 can still be rendered. Versions 2–4 can still be published.
 
-For new reports, list verified component-to-component transfers in `architecture.connections`, each with `from`, `to` (component IDs) and `label` (the data or request). The renderer draws an arrow toward the recipient and groups incoming transfers at shared destinations. Use both directions only for confirmed requests and replies. Include every diagram component. Use an empty array for a single component with no transfers.
+For new reports, list verified component-to-component transfers in `architecture.connections`, each with `from`, `to` (component IDs) and `label` (the data or request). Write each transfer in its actual direction. A path can start with several inputs to one receiver and continue as a chain when every transfer matches a unique available connection. Other transfers converge on their shared receiver. Use both directions only for confirmed requests and replies. Include every diagram component. Use an empty array for a single component with no transfers.
 
 Keep `paths` for traceability. Set `primary` to the first case and its verified path. Put one material label per adjacent stage in that path's `transfers` or use an empty array for a single stage. Keep preparation and later use in separate paths. Use the optional `return` for a verified response and `mechanism` for a rule worth explaining. Existing models without the reader layout retain their earlier presentation.
