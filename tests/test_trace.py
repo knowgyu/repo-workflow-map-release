@@ -40,6 +40,29 @@ class WorkflowReportTest(unittest.TestCase):
             "records": [{"id": "review", "state": "traced", "flows": ["review"], "finding": "검토 결과 저장"}],
         }
 
+    def test_reader_expands_each_grouped_case_with_its_verified_result(self):
+        source = (ROOT / "references" / "format.md").read_text(encoding="utf-8")
+        model = json.loads(re.search(r"^    \{\n(.*?)^    \}", source, re.S | re.M)[0])
+        case = model["scenarios"][0]
+        other = dict(case, id="return-request", routes=["review.returned"])
+        model["scenarios"].append(other)
+        model["use_case_groups"].append(dict(id="followup", title="신청 결과 확인", cases=[other["id"]]))
+        result = model["flows"][0]["routes"][1]
+        result["unverified_completion"] = "신청자가 사유를 읽었는지"
+        section = render(model).split('aria-labelledby="cases-title">', 1)[1].split("</section>", 1)[0]
+        self.assertEqual(section.count('class="reader-story"'), 2)
+        self.assertEqual(section.count('class="story-group"'), 2)
+        first, second = re.findall(r'<ol class="story-path"[^>]*>(.*?)</ol>', section)
+        self.assertIn(case["input"], first)
+        self.assertIn(case["process"], first)
+        self.assertNotIn(result["outcome"], first)
+        self.assertIn(result["outcome"], second)
+        self.assertIn(result["unverified_completion"], second)
+        for story in model["scenarios"]:
+            del story["process"]
+        section = render(model).split('class="story-path"', 1)[1].split("</ol>", 1)[0]
+        self.assertEqual(section.count("<li>"), 2)
+
     def test_documented_draft_passes_model_only_check(self):
         example = (ROOT / "references/format.md").read_text(encoding="utf-8")
         model = json.loads(re.search(r"^    \{\n(.*?)^    \}", example, re.S | re.M)[0])

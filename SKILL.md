@@ -12,7 +12,7 @@ Open each procedure when its step starts. Resolve script paths from this skill's
 1. **Set the scope.** Read [scope selection](references/scope.md). Continue when the local Git roots and a private working directory are ready.
 2. **List the starts.** Follow [entry-point discovery](references/inventory.md) from the project's own introduction to its runnable surfaces. Validate `inventory.json` before tracing.
 3. **Trace the results.** Read [source tracing](references/trace.md). Continue after the forward and reverse traces pass the `audit.json` check.
-4. **Account for the results.** Read [case selection](references/cases.md). Group independently useful results by user purpose and reconcile each result-side check with a case or its supporting role.
+4. **Account for the results.** Read [case selection](references/cases.md). Select the distinct jobs to show as expanded stories and reconcile each result-side check with a case or its supporting role.
 5. **Draft in a fresh context.** Hand the checked findings to one writer for the whole visible report. Follow [report drafting](references/draft.md). Continue when `check-model model.json --require-reader` passes.
 6. **Review independently.** Start a fresh reviewer with the source scope and priorities. Follow [source review](references/review.md). Record independent findings before sharing the draft, then reconcile them in `review.json`.
 7. **Resolve any remaining user decisions.** Read [final confirmation](references/confirm.md). Ask only about answers that would change the report. Continue directly to publishing when the report is clear.

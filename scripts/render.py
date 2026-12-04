@@ -711,9 +711,30 @@ def render_use_cases(model, routes):
     return f'<div class="use-case-map has-basis">{root}<ul class="use-case-list">{cases}</ul></div>'
 
 
-def render_reader_sections(model):
-    stories = "".join(f'<div><dt>{escape(case["title"])}</dt><dd>{escape(case["description"])}</dd></div>'
-                      for case in model["scenarios"])
+def render_reader_stories(model, routes):
+    cases = {case["id"]: case for case in model["scenarios"]}
+    groups = model["use_case_groups"]
+    parts = []
+    for group in groups:
+        if len(groups) > 1:
+            parts.append(f'<h3 class="story-group">{escape(group["title"])}</h3>')
+        heading = "h4" if len(groups) > 1 else "h3"
+        for case_id in group["cases"]:
+            case = cases[case_id]
+            nodes = [escape(case["input"])]
+            if case.get("process"):
+                nodes.append(escape(case["process"]))
+            nodes.append(render_case_results(case, routes))
+            items = "".join(f'<li>{node}</li>' for node in nodes)
+            label = f'story-{escape(case_id)}'
+            parts.append(f'<article class="reader-story" aria-labelledby="{label}"><div>'
+                         f'<{heading} id="{label}">{escape(case["title"])}</{heading}>'
+                         f'<p>{escape(case["description"])}</p></div>'
+                         f'<ol class="story-path" aria-label="사례 진행 순서">{items}</ol></article>')
+    return "".join(parts)
+
+
+def render_reader_sections(model, routes):
     flows = {flow["id"]: flow for flow in model["flows"]}
     bodies = []
     for group in model["groups"]:
@@ -728,7 +749,7 @@ def render_reader_sections(model):
                         f'<td>{escape(flow["input"])}{limits}</td><td>{results}</td></tr>')
         bodies.append('<tbody>' + "".join(rows) + '</tbody>')
     return ('<section aria-labelledby="cases-title"><h2 id="cases-title">주요 활용 사례</h2>'
-            f'<dl class="reader-stories">{stories}</dl></section>'
+            f'{render_reader_stories(model, routes)}</section>'
             '<section aria-labelledby="features-title"><h2 id="features-title">기능 목록</h2>'
             '<table class="reader-features"><thead><tr><th scope="col">구분</th><th scope="col">기능</th>'
             '<th scope="col">입력·조건</th><th scope="col">결과</th></tr></thead>'
@@ -817,7 +838,7 @@ def render_adoption(adoption):
 
 def render_overview(model, routes):
     if model.get("layout") == "reader":
-        return render_reader_sections(model)
+        return render_reader_sections(model, routes)
     if "use_case_groups" in model:
         return ('<section class="scenarios" aria-labelledby="scenarios-title">'
                 '<h2 id="scenarios-title">유즈케이스</h2>'
