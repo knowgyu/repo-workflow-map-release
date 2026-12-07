@@ -470,6 +470,10 @@ details.flow:first-of-type { margin-top: .43rem; }
 }
 .case-visual > .story-path { margin: 0; padding-inline-start: 2.5rem; }
 .story-path li::marker { font-weight: 650; color: var(--reader-caption); }
+.case-usage { display: grid; gap: .2rem; margin-top: .7rem; }
+.case-usage code { display: block; padding: .3rem .6rem; border-left: 2px solid var(--reader-ink); background: var(--reader-example); font: .9em/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.flow-options { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; }
+.flow-options dt { font-weight: 600; }
 .story-qualification { margin-top: .85rem; font-size: var(--reader-data-size); }
 .story-qualification .case-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .5rem 1.25rem; border-top: 1px solid var(--reader-rule); padding-top: .65rem; }
 .story-qualification .case-results > small { grid-column: 1 / -1; }

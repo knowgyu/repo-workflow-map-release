@@ -1,6 +1,6 @@
 # Final Korean copyedit
 
-Open the published HTML at desktop width (1920 × 1080 when available) with the appendix closed. Read from the abstract down. Follow the same object by name until its state or identity changes; preserve distinct concepts and UI labels.
+Run `python scripts/trace.py text OUTPUT.html` to print the visible report in reading order without the appendix, and read from the abstract down. When a browser is available, also open the HTML at desktop width (1920 × 1080) to check the diagram and wrapping. Follow the same object by name until its state or identity changes; preserve distinct concepts and UI labels.
 
 1. **Cases.** Read each heading, paragraph and result example together. Can a newcomer tell who acts and what they receive? If the paragraph repeats the abstract, return the unanswered question to the writer. Check that each example belongs visibly to its case and shows the traced result, including any limit on completion.
 2. **System diagram.** Follow each line from the source border to the arrowhead at the receiver, including shared destinations. Read its label beside the line and check for clipping.
