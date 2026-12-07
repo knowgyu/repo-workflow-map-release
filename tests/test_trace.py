@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from render import render, validate
-from trace import check_audit, check_public_text, check_review, reconcile
+from trace import check_audit, check_model, check_public_text, check_review, reconcile
 
 
 class WorkflowReportTest(unittest.TestCase):
@@ -354,20 +354,30 @@ class WorkflowReportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"paths\[0\]\.stages\[1\]: unknown component 'absent'"):
             validate(self.model)
 
-    def test_feature_table_shortens_long_constraint_lists_for_people(self):
+    def test_feature_table_shows_one_result_line_and_links_details(self):
         spec = (ROOT / "references/format.md").read_text(encoding="utf-8")
         model = json.loads(re.search(r"^    \{\n(.*?)^    \}", spec, re.S | re.M)[0])
         flow = model["flows"][0]
-        flow["constraints"] = [f"조건 {n}" for n in range(1, 4)]
-        table = render(model).split('id="features-title"')[1].split("</table>")[0]
-        self.assertIn("조건 3", table)
-        self.assertNotIn("더 보기", table)
-        flow["constraints"].append("조건 4")
+        flow["constraints"] = [f"조건 {n}" for n in range(1, 5)]
         page = render(model)
         table = page.split('id="features-title"')[1].split("</table>")[0]
-        self.assertNotIn("조건 3", table)
+        self.assertIn(flow["table_result"], table)
+        self.assertNotIn(flow["routes"][0]["outcome"], table)
+        self.assertNotIn("조건 1", table)
+        self.assertIn(f'href="#flow.{flow["id"]}">결과 2가지·조건 4개 보기', table)
+        appendix = page.split('<details class="report-appendix">')[1]
+        for text in ("조건 4", flow["routes"][0]["outcome"]):
+            self.assertIn(text, appendix)
+
+        flow["table_result"] = "가" * 61
+        with self.assertRaisesRegex(ValueError, "table_result over 60 characters for review"):
+            check_model(model, require_reader=True)
+        del flow["table_result"]
+        with self.assertRaisesRegex(ValueError, "Missing table_result for review"):
+            check_model(model, require_reader=True)
+        table = render(model).split('id="features-title"')[1].split("</table>")[0]
+        self.assertIn("입력·조건", table)
         self.assertIn(f'href="#flow.{flow["id"]}">조건 2개 더 보기', table)
-        self.assertIn("조건 4", page.split('<details class="report-appendix">')[1])
 
     def test_audit_records_carry_adoption_notes(self):
         self.audit["records"][0]["adoption"] = ["언어: 해당 없음"]
@@ -803,7 +813,7 @@ class WorkflowReportTest(unittest.TestCase):
         legacy["version"] = 2
         del legacy["groups"]
         del legacy["scenarios"]
-        for key in ("activation", "constraints"):
+        for key in ("activation", "constraints", "table_result"):
             del legacy["flows"][0][key]
         for node in legacy["architecture"]["components"]:
             node.pop("technology", None)

@@ -75,7 +75,7 @@ def validate(model):
     for flow, at in members(model, "flows", "model"):
         required = ("id", "title", "trigger", "input", "steps", "routes")
         fields(flow, required + ("activation",) if grouped else required,
-               at, ("detail", "constraints") if grouped else ("detail",))
+               at, ("detail", "constraints", "table_result") if grouped else ("detail",))
         if grouped:
             references(flow["activation"], ACTIVATION, f"{at}.activation")
         if "constraints" in flow:
@@ -87,6 +87,8 @@ def validate(model):
         strings(flow, ("title", "trigger", "input"), at)
         if "detail" in flow:
             strings(flow, ("detail",), at)
+        if "table_result" in flow:
+            strings(flow, ("table_result",), at)
         check_steps(flow, at)
         for route, loc in members(flow, "routes", at):
             fields(route, ("id", "when", "steps", "outcome", "status"), loc,
@@ -860,12 +862,35 @@ def render_reader_stories(model, routes):
     return "".join(parts)
 
 
-# The visible table is for people; the appendix keeps every constraint for AI readers.
+# The visible table is for people; the appendix keeps every route and constraint for AI readers.
 TABLE_CONSTRAINTS = 2
+
+
+def table_details(flow):
+    parts = []
+    if len(flow["routes"]) > 1:
+        parts.append(f'결과 {len(flow["routes"])}가지')
+    if flow.get("constraints"):
+        parts.append(f'조건 {len(flow["constraints"])}개')
+    if not parts:
+        return ""
+    return f'<small class="more-limits"><a href="#flow.{flow["id"]}">{"·".join(parts)} 보기</a></small>'
+
+
+def legacy_feature_cells(flow):
+    results = "".join(route_result(route, conditional=len(flow["routes"]) > 1) for route in flow["routes"])
+    constraints = flow.get("constraints", [])
+    shown = constraints if len(constraints) <= TABLE_CONSTRAINTS + 1 else constraints[:TABLE_CONSTRAINTS]
+    limits = "".join(f'<small>{escape(limit)}</small>' for limit in shown)
+    if len(shown) < len(constraints):
+        limits += (f'<small class="more-limits"><a href="#flow.{flow["id"]}">'
+                   f'조건 {len(constraints) - len(shown)}개 더 보기</a></small>')
+    return f'<td>{escape(flow["input"])}{limits}</td><td>{results}</td>'
 
 
 def render_feature_table(model):
     flows = {flow["id"]: flow for flow in model["flows"]}
+    compact = all("table_result" in flow for flow in model["flows"])
     bodies = []
     for group in model["groups"]:
         rows = []
@@ -873,20 +898,15 @@ def render_feature_table(model):
             flow = flows[flow_id]
             heading = (f'<th scope="rowgroup" rowspan="{len(group["flows"])}">{escape(group["title"])}</th>'
                        if number == 0 else "")
-            results = "".join(route_result(route, conditional=len(flow["routes"]) > 1) for route in flow["routes"])
-            constraints = flow.get("constraints", [])
-            shown = constraints if len(constraints) <= TABLE_CONSTRAINTS + 1 else constraints[:TABLE_CONSTRAINTS]
-            limits = "".join(f'<small>{escape(limit)}</small>' for limit in shown)
-            if len(shown) < len(constraints):
-                limits += (f'<small class="more-limits"><a href="#flow.{flow["id"]}">'
-                           f'조건 {len(constraints) - len(shown)}개 더 보기</a></small>')
-            rows.append(f'<tr>{heading}<th scope="row">{escape(flow["title"])}</th>'
-                        f'<td>{escape(flow["input"])}{limits}</td><td>{results}</td></tr>')
+            cells = (f'<td><p>{escape(flow["table_result"])}</p>{table_details(flow)}</td>' if compact
+                     else legacy_feature_cells(flow))
+            rows.append(f'<tr>{heading}<th scope="row">{escape(flow["title"])}</th>{cells}</tr>')
         bodies.append('<tbody>' + "".join(rows) + '</tbody>')
+    columns = ("구분", "기능", "결과") if compact else ("구분", "기능", "입력·조건", "결과")
+    headings = "".join(f'<th scope="col">{title}</th>' for title in columns)
+    css = "reader-features compact" if compact else "reader-features"
     return ('<section aria-labelledby="features-title"><h2 id="features-title">기능 목록</h2>'
-            '<table class="reader-features"><thead><tr><th scope="col">구분</th><th scope="col">기능</th>'
-            '<th scope="col">입력·조건</th><th scope="col">결과</th></tr></thead>'
-            + "".join(bodies) + '</table></section>')
+            f'<table class="{css}"><thead><tr>{headings}</tr></thead>' + "".join(bodies) + '</table></section>')
 
 
 def render_case_table(model, routes):

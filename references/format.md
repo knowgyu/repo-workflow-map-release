@@ -29,6 +29,7 @@ Use exactly the keys below. Write Korean prose, labels and appendix notes. Keep 
         "trigger": "관리자가 접수된 신청을 열 때",
         "activation": ["manual"],
         "input": "대출할 도서와 이용자 정보",
+        "table_result": "승인 기록 또는 반려 사유",
         "steps": [{"id":"read","text":"도서와 대출 가능 여부를 함께 표시"}],
         "routes": [{
           "id":"approved", "when":"승인하면",
@@ -43,7 +44,7 @@ Use exactly the keys below. Write Korean prose, labels and appendix notes. Keep 
       }]
     }
 
-Optional fields on flows, components and groups are `detail`, `constraints`, `technology`, `implementation`, `external` and `highlights`. Each flow belongs to one group. Keep group summaries specific to the work and link routes that matter for reuse, using `flow.route` references. Give each distinct task, decision or effect a route or flow. Use `constraints` for verified input restrictions, state, outputs or provider prerequisites useful for comparison. Order them by consequence for a newcomer: when a flow has more than three, the feature table shows the first two and links the rest in the appendix.
+Optional fields on flows, components and groups are `detail`, `constraints`, `table_result`, `technology`, `implementation`, `external` and `highlights`. Each flow belongs to one group. Keep group summaries specific to the work and link routes that matter for reuse, using `flow.route` references. Give each distinct task, decision or effect a route or flow. Use `constraints` for verified input restrictions, state, outputs or provider prerequisites useful for comparison. Order them by consequence for a newcomer; the appendix shows them all.
 
 At least one flow and one route per flow. Flow and route step arrays can be empty. Set `status` for the exact action or result named in `outcome`. Use `implemented` when traced in code, `documented` when supported by documentation, and `unverified` when the stated result itself could not be confirmed. Set `activation` to the modes of the starts that reach the flow ([joins with the audit](trace.md#what-the-later-checks-join)).
 
@@ -66,7 +67,7 @@ For new reports set `layout` to `reader`. The renderer supplies the centered tit
 The page has two readers. Everything above the appendix is for a person deciding whether and how to use the project; the collapsed 「AI용 상세 내용」 is for an agent that needs every verified condition. Write each fact for the reader who needs it. A visible case paragraph keeps to three or four sentences and names only the conditions that change what the person does or receives, usually one or two. Put the remaining prerequisites, limits and failure details in `adoption`, `constraints` and route steps, which the appendix shows in full. Completeness is checked across the whole model, not in the visible prose.
 
 - **Cases.** Write `summary` using the [opening procedure](opening.md). For each independently useful job, write a familiar title and a short Korean paragraph in `description`: what the person has, what they do, and what they can decide or use afterward. For a service or library, follow the caller to the returned result. Choose a concrete detail from the trace that helps the reader picture the job. Give each visible case a [result example](#case-visual) showing what the reader or caller receives. Keep detailed steps in the appendix. Put each case ID once in `use_case_groups[].cases` in reading order.
-- **Features.** The table lists every traced flow in `groups[].flows` order, including supporting operations that did not warrant a case. Use its title, input, constraints and route outcomes as standalone cells. Name the recipient or observable result and distinguish requests from confirmed delivery. Use short phrases for cells and diagram labels.
+- **Features.** The table lists every traced flow in `groups[].flows` order, including supporting operations that did not warrant a case. Each row shows the flow title and `table_result`, one phrase of at most 60 characters naming what the person gets, and links to the flow's routes and constraints in the appendix. Name the main result or the two most common outcomes; leave triggers, inputs and failure cases to the routes. Distinguish a request from confirmed delivery. Merge flows that give the same result to the same person; split them only when the results differ. Use short phrases for diagram labels as well.
 - **Data for comparison.** Keep the case's input, process, steps, adoption and route references in the model. A route may serve as the result of only one scenario.
 
 ## Case visual

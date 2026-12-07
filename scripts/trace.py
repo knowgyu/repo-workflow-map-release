@@ -213,10 +213,26 @@ def check_result_coverage(audit, model):
         raise ValueError(f"Use cases without a result-side check: {', '.join(missing)}")
 
 
+TABLE_RESULT_LIMIT = 60
+
+
+def check_table_results(model):
+    missing = [flow["id"] for flow in model["flows"] if "table_result" not in flow]
+    if missing:
+        raise ValueError(f"Missing table_result for {', '.join(missing)}: give one line of what the reader gets; "
+                         "the appendix keeps every route and constraint")
+    long = [flow["id"] for flow in model["flows"] if len(flow["table_result"]) > TABLE_RESULT_LIMIT]
+    if long:
+        raise ValueError(f"table_result over {TABLE_RESULT_LIMIT} characters for {', '.join(long)}: "
+                         "name the main result and leave conditions to the appendix")
+
+
 def check_model(model, *, require_adoption=False, require_overview=False, require_table=False, require_opening=False, require_reader=False):
     validate(model)
     if require_reader and model.get("layout") != "reader":
         raise ValueError("Expected layout: reader")
+    if require_reader:
+        check_table_results(model)
     if require_opening and not model.get("opening"):
         raise ValueError("Missing opening diagram: supply opening rows referencing visible cases")
     require_table = require_table or require_opening

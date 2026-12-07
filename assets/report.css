@@ -475,6 +475,9 @@ details.flow:first-of-type { margin-top: .43rem; }
 .reader-features tbody + tbody { border-top: 2px solid #b8bfc2; }
 .reader-features th[scope=row] { width: 21%; }
 .reader-features td { width: 32%; }
+.reader-features.compact th[scope=row] { width: 24%; }
+.reader-features.compact td { width: auto; }
+.reader-features.compact th[scope=rowgroup] { width: 18%; }
 .reader-features small, .reader-features .result-condition { display: block; }
 .reader-features small, .story-qualification small, .case-outcome small,
 .reader-report .architecture-return, .reader-report .architecture .component small { font-size: var(--reader-label-size); }
