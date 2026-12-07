@@ -487,11 +487,11 @@ details.flow:first-of-type { margin-top: .43rem; }
 .reader-map .map-target .component { background: transparent; border: 0; }
 .map-path { min-width: 0; }
 .map-path h3 { margin: .35rem 0 .45rem; font-size: 1.25rem; }
-.map-chain { display: flex; align-items: stretch; overflow-x: auto; }
-.map-chain .component { flex: 1.5 0 8.5rem; }
-.map-chain .map-transfer { flex: 1 0 5.5rem; }
+.map-chain { display: flex; flex-wrap: wrap; align-items: stretch; row-gap: .6rem; }
+.map-chain .component { flex: 1.5 0 7rem; }
+.map-chain .map-transfer { flex: 1 0 4.5rem; }
 .map-chain .map-fan { flex: 2.5 0 14rem; align-self: center; }
-.map-chain > .map-target { flex: 1.5 0 8.5rem; }
+.map-chain > .map-target { flex: 1.5 0 7rem; }
 .map-chain .component, .map-source .component { align-self: center; }
 .map-transfer { min-width: 0; display: grid; grid-template-rows: 1fr 2px 1fr; min-height: 3.5rem; color: #506570; }
 .map-transfer > span { grid-row: 1; align-self: end; text-align: center; padding: .12rem .4rem .35rem; font-size: var(--reader-label-size); overflow-wrap: anywhere; }

@@ -8,4 +8,4 @@ Open the published HTML at desktop width (1920 × 1080 when available) with the 
 
 Change wording only when you can name the reading problem. For example, “예약의 취소 처리 진행이 가능하다” can become “예약을 취소할 수 있다.” If the user can only request cancellation, keep “취소 요청.”
 
-Finish when the visible report reads clearly. For a correction, update the affected model fields. If meaning changed, run the [revision check](review.md) for the claim and its dependants. Renew the review digest for the final bytes, republish and inspect the corrected passages.
+Finish when the visible report reads clearly. For a correction, update the affected model fields. If meaning changed, take the claim and its dependants through the [correction loop](review.md#correction-loop) and record it as a resolved row with who made the edit. Renew the review digest for the final bytes, republish and inspect the corrected passages.

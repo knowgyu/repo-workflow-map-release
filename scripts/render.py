@@ -428,6 +428,17 @@ def validate_architecture(arch, current=False, *, overview=False):
                 connected.add(endpoint)
         if len(nodes) > 1 and connected != nodes:
             raise ValueError("architecture.connections: include each mapped component")
+        # The reader diagram draws connection labels, so a differing path transfer would never appear.
+        labels = {}
+        for link in links:
+            labels.setdefault((link["from"], link["to"]), set()).add(link["label"])
+        for path, at in members(arch, "paths", "architecture"):
+            for index, label in enumerate(path.get("transfers", ())):
+                for pair in ((origin, target) for origin in path["stages"][index] for target in path["stages"][index + 1]):
+                    if pair in labels and label not in labels[pair]:
+                        raise ValueError(f"{at}.transfers[{index}]: {label!r} differs from the drawn connection "
+                                         f"{pair[0]} -> {pair[1]} ({', '.join(sorted(labels[pair]))}). "
+                                         "Use one label that fits every path through this connection.")
     if overview:
         primary = arch["primary"]
         fields(primary, ("case", "path"), "architecture.primary")
@@ -592,6 +603,13 @@ def render_path_block(title, diagram, path):
     return f'<div class="map-path"><h3>{escape(title)}</h3>{diagram}{notes}</div>'
 
 
+def incoming_title(name):
+    """Name what reaches a shared receiver, so the heading does not read like a feature."""
+    last = name.rstrip()[-1:]
+    batchim = "가" <= last <= "힣" and (ord(last) - ord("가")) % 28 not in (0, 8)
+    return f'{name}{"으로" if batchim else "로"} 들어오는 자료'
+
+
 def render_connections(arch, nodes):
     """A checked edge may be shared by paths. Group unplaced links by receiver."""
     links = arch["connections"]
@@ -642,7 +660,7 @@ def render_connections(arch, nodes):
             blocks.append(render_path_block(path["title"], diagram, path))
             drawn.add(path["id"])
         else:
-            blocks.append(render_path_block(f'{nodes[target]["name"]} 입력', diagram, {}))
+            blocks.append(render_path_block(incoming_title(nodes[target]["name"]), diagram, {}))
     for path in paths:
         if path["id"] not in drawn and (path.get("mechanism") or path.get("return")):
             blocks.append(render_path_block(path["title"], "", path))
@@ -842,6 +860,10 @@ def render_reader_stories(model, routes):
     return "".join(parts)
 
 
+# The visible table is for people; the appendix keeps every constraint for AI readers.
+TABLE_CONSTRAINTS = 2
+
+
 def render_feature_table(model):
     flows = {flow["id"]: flow for flow in model["flows"]}
     bodies = []
@@ -852,7 +874,12 @@ def render_feature_table(model):
             heading = (f'<th scope="rowgroup" rowspan="{len(group["flows"])}">{escape(group["title"])}</th>'
                        if number == 0 else "")
             results = "".join(route_result(route, conditional=len(flow["routes"]) > 1) for route in flow["routes"])
-            limits = "".join(f'<small>{escape(limit)}</small>' for limit in flow.get("constraints", []))
+            constraints = flow.get("constraints", [])
+            shown = constraints if len(constraints) <= TABLE_CONSTRAINTS + 1 else constraints[:TABLE_CONSTRAINTS]
+            limits = "".join(f'<small>{escape(limit)}</small>' for limit in shown)
+            if len(shown) < len(constraints):
+                limits += (f'<small class="more-limits"><a href="#flow.{flow["id"]}">'
+                           f'조건 {len(constraints) - len(shown)}개 더 보기</a></small>')
             rows.append(f'<tr>{heading}<th scope="row">{escape(flow["title"])}</th>'
                         f'<td>{escape(flow["input"])}{limits}</td><td>{results}</td></tr>')
         bodies.append('<tbody>' + "".join(rows) + '</tbody>')

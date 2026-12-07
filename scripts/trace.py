@@ -10,9 +10,18 @@ from render import ACTIVATION, fields, members, strings, unique_keys, validate, 
 
 SOURCE_LOCATION = re.compile(
     r"(?:\b[A-Za-z]:[\\/]|\\\\[\w.-]+\\|/(?:home|Users|mnt)/)[^\s]+"
-    r"|[\w.-]+\.(?:py|jsx|tsx|cs|csproj|cpp|rs|go|java)(?![a-zA-Z0-9_.-])",
+    r"|[\w.-]+\.(?:pyi?|[cm]?jsx?|[cm]?tsx?|vue|svelte|cs|csproj|cpp|cc|hpp|rs|go|java|kts?|scala|swift"
+    r"|rb|php|dart|exs?)(?![a-zA-Z0-9_.-])",
     re.IGNORECASE,
 )
+# Library names such as Node.js or Vue.js are product names, not repository files.
+PRODUCT_NAME = re.compile(r"[A-Z][A-Za-z0-9]*\.js")
+REVIEW_MODES = ("fresh-context", "same-context")
+REVIEW_FIXERS = ("writer", "reviewer", "copyeditor", "coordinator")
+
+
+def mentions_source_location(text):
+    return any(not PRODUCT_NAME.fullmatch(match[0]) for match in SOURCE_LOCATION.finditer(text))
 
 
 def check_public_text(value):
@@ -25,7 +34,7 @@ def check_public_text(value):
     elif isinstance(value, list):
         for item in value:
             check_public_text(item)
-    elif isinstance(value, str) and SOURCE_LOCATION.search(value):
+    elif isinstance(value, str) and mentions_source_location(value):
         raise ValueError("Public text contains a local path or implementation filename: " + value)
 
 
@@ -36,24 +45,40 @@ def read(path):
 def check_review(review, model_bytes, model, *, require_cases=False, require_overview=False):
     case_review = require_cases or require_overview or (isinstance(review, dict) and "cases" in review)
     if case_review:
-        fields(review, ("model_sha256", "overview", "handoff", "cases", "checks"), "review", ("source_review_mode",))
-        if model.get("layout") == "reader" and review.get("source_review_mode") not in ("fresh-context", "same-context"):
+        fields(review, ("model_sha256", "overview", "handoff", "cases", "checks"), "review",
+               ("source_review_mode", "recheck_mode"))
+        if model.get("layout") == "reader" and review.get("source_review_mode") not in REVIEW_MODES:
             raise ValueError("Record source_review_mode as fresh-context or same-context")
     else:
-        fields(review, ("model_sha256", "checks"), "review")
+        fields(review, ("model_sha256", "checks"), "review", ("recheck_mode",))
     if review["model_sha256"] != sha256(model_bytes).hexdigest():
         raise ValueError("Review does not match this model")
 
     pending = []
-    check_ids = set()
-    for row, loc in members(review, "checks", "review", allow_empty=case_review):
-        fields(row, ("id", "finding", "status"), loc)
-        strings(row, ("finding",), loc)
-        check_ids.add(row["id"])
-        if row["status"] not in ("covered", "needs-change"):
-            raise ValueError(f"{loc}.status: expected covered or needs-change")
+    resolved = []
+
+    def status(row, loc):
+        if row["status"] not in ("covered", "needs-change", "resolved"):
+            raise ValueError(f"{loc}.status: expected covered, needs-change or resolved")
         if row["status"] == "needs-change":
             pending.append(row["id"])
+        if row["status"] == "resolved":
+            strings(row, ("resolution",), loc)
+            if row.get("fixed_by") not in REVIEW_FIXERS:
+                raise ValueError(f"{loc}.fixed_by: expected {', '.join(REVIEW_FIXERS)}")
+            resolved.append(row["id"])
+        elif "resolution" in row or "fixed_by" in row:
+            raise ValueError(f"{loc}: resolution and fixed_by belong to a resolved finding")
+        notes = row.get("corrections", [])
+        if not isinstance(notes, list) or not all(isinstance(note, str) and note.strip() for note in notes):
+            raise ValueError(f"{loc}.corrections: expected a list of separate corrections")
+
+    check_ids = set()
+    for row, loc in members(review, "checks", "review", allow_empty=case_review):
+        fields(row, ("id", "finding", "status"), loc, ("resolution", "fixed_by", "corrections"))
+        strings(row, ("finding",), loc)
+        check_ids.add(row["id"])
+        status(row, loc)
     if require_overview:
         missing = {"result-coverage", "architecture-path"} - check_ids
         if missing:
@@ -62,12 +87,9 @@ def check_review(review, model_bytes, model, *, require_cases=False, require_ove
         scenarios = {case["id"]: case for case in model["scenarios"]}
         reviewed = set()
         for row, loc in members(review, "cases", "review"):
-            fields(row, ("id", "result", "adoption", "status"), loc)
+            fields(row, ("id", "result", "adoption", "status"), loc, ("resolution", "fixed_by", "corrections"))
             strings(row, ("result", "adoption"), loc)
-            if row["status"] not in ("covered", "needs-change"):
-                raise ValueError(f"{loc}.status: expected covered or needs-change")
-            if row["status"] == "needs-change":
-                pending.append(row["id"])
+            status(row, loc)
             reviewed.add(row["id"])
         if reviewed != scenarios.keys():
             raise ValueError(f"Case review coverage mismatch. Missing: {sorted(scenarios.keys() - reviewed)}. "
@@ -87,6 +109,11 @@ def check_review(review, model_bytes, model, *, require_cases=False, require_ove
             raise ValueError("Reviewed handoff does not match the report diagram")
     if pending:
         raise ValueError(f"Review needs correction: {', '.join(pending)}")
+    recheck = review.get("recheck_mode")
+    if resolved and recheck not in REVIEW_MODES:
+        raise ValueError(f"Resolved findings {', '.join(resolved)} need recheck_mode: fresh-context or same-context")
+    if not resolved and recheck is not None:
+        raise ValueError("recheck_mode records how resolved findings were checked; no finding is resolved")
 
 
 def inventory(data, require_mode=False):
@@ -130,13 +157,18 @@ def check_audit(first, audit, require_mode, flow_ids=None):
     modes = {}
     handled = set()
     for row, loc in members(audit, "records", "audit"):
-        fields(row, ("id", "state", "flows", "finding"), loc)
+        fields(row, ("id", "state", "flows", "finding"), loc, ("adoption",))
         strings(row, ("finding", "state"), loc)
+        notes = row.get("adoption", [])
+        if not isinstance(notes, list) or not all(isinstance(note, str) and note.strip() for note in notes):
+            raise ValueError(f"{loc}.adoption: expected a list of checklist notes")
         refs = row["flows"]
-        if not isinstance(refs, list) or not all(
-            isinstance(ref, str) and ref.strip() and (flow_ids is None or ref in flow_ids) for ref in refs
-        ):
-            raise ValueError(f"{loc}: unknown flow or invalid flows list")
+        if not isinstance(refs, list) or not all(isinstance(ref, str) and ref.strip() for ref in refs):
+            raise ValueError(f"{loc}.flows: expected a list of flow IDs")
+        unknown = [ref for ref in refs if flow_ids is not None and ref not in flow_ids]
+        if unknown:
+            raise ValueError(f"{loc}.flows: {unknown} are not model flow IDs. Rename the audit flow or the model flow "
+                             "so both files use the same ID.")
         if row["state"] not in ("traced", "merged", "unresolved"):
             raise ValueError(f"{loc}: expected traced, merged or unresolved")
         if row["state"] != "unresolved":
@@ -162,6 +194,8 @@ def check_result_coverage(audit, model):
     for row, at in members(audit, "checks", "audit"):
         report = row.get("report")
         loc = f"{at}.report"
+        if report is None:
+            raise ValueError(f"{loc}: map every check to a case result {{case, route}} or give a {{reason}}")
         if isinstance(report, dict) and "reason" in report:
             fields(report, ("reason",), loc)
             strings(report, ("reason",), loc)
@@ -171,7 +205,8 @@ def check_result_coverage(audit, model):
         pair = (report["case"], report["route"])
         flow = report["route"].split(".")[0]
         if pair not in expected or not any(flow in starts.get(start, []) for start in row["starts"]):
-            raise ValueError(f"{loc}: reference a case result traced from this check's starts")
+            raise ValueError(f"{loc}: reference a case result traced from this check's starts (the case's last "
+                             "route or alternative_result); use a reason for an earlier step")
         covered.add(pair)
     if covered != expected:
         missing = [f"{case} ({route})" for case, route in sorted(expected - covered)]
@@ -209,7 +244,8 @@ def reconcile(first, audit, model, *, require_adoption=False, require_overview=F
     flow_ids = {flow["id"] for flow in model["flows"]}
     start_ids, mapped, modes = check_audit(first, audit, require_mode, flow_ids)
     if flow_ids - mapped:
-        raise ValueError(f"Flows absent from trace: {sorted(flow_ids - mapped)}")
+        raise ValueError(f"Flows absent from trace: {sorted(flow_ids - mapped)}. List each model flow in the "
+                         "audit record of a start that reaches it.")
     if require_mode:
         for flow in model["flows"]:
             if set(flow["activation"]) != modes[flow["id"]]:
@@ -231,6 +267,9 @@ def main():
     traced.add_argument("audit", type=Path)
     draft = sub.add_parser("check-model", help="validate a report draft without writing HTML")
     draft.add_argument("model", type=Path)
+    joined = sub.add_parser("reconcile", help="check the draft against inventory and audit before review")
+    for name in ("inventory", "audit", "model"):
+        joined.add_argument(name, type=Path)
     finish = sub.add_parser("publish", help="reconcile and render the public HTML")
     for name in ("inventory", "audit", "model", "output"):
         finish.add_argument(name, type=Path)
@@ -238,7 +277,7 @@ def main():
     finish.add_argument("--require-adoption", action="store_true", help="require adoption facts for every case")
     finish.add_argument("--require-case-review", action="store_true", help="require a complete case review")
     finish.add_argument("--require-overview", action="store_true", help="require a grouped, coverage-checked overview")
-    for command in (draft, finish):
+    for command in (draft, joined, finish):
         command.add_argument("--require-reader", action="store_true", help="require reader cases, the complete feature list and component connections")
         command.add_argument("--require-opening", action="store_true", help="require a grounded opening diagram and table report")
         command.add_argument("--require-table", action="store_true", help="require the input/process/output table and horizontal system paths")
@@ -257,6 +296,11 @@ def main():
         if args.command == "audit":
             start_ids, _, _ = check_audit(starts, read(args.audit), require_mode=True)
             print(f"{len(start_ids)} starts accounted for")
+            return
+        if args.command == "reconcile":
+            reconcile(starts, read(args.audit), read(args.model), require_overview=True, require_table=args.require_table,
+                      require_opening=args.require_opening, require_reader=args.require_reader)
+            print("Ready for source review")
             return
         if args.require_case_review and not args.review:
             raise ValueError("Case review requires --review")

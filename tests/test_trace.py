@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from render import render, validate
-from trace import check_audit, check_review, reconcile
+from trace import check_audit, check_public_text, check_review, reconcile
 
 
 class WorkflowReportTest(unittest.TestCase):
@@ -183,7 +183,7 @@ class WorkflowReportTest(unittest.TestCase):
         self.assertIn("장부 복구", before_appendix)
         self.assertEqual(before_appendix.count('class="map-target"'), 1)
         self.assertEqual(before_appendix.count('class="map-source"'), 2)
-        self.assertIn("<h3>대출 장부 입력</h3>", before_appendix)
+        self.assertIn("<h3>대출 장부로 들어오는 자료</h3>", before_appendix)
         arch["connections"][-1]["to"] = "unknown"
         with self.assertRaisesRegex(ValueError, "unknown component"):
             validate(model)
@@ -234,6 +234,30 @@ class WorkflowReportTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Review needs correction: outcome", result.stderr)
         self.assertEqual(html, "")
+
+    def test_resolved_findings_keep_their_history_and_recheck(self):
+        fixed = {"id": "outcome", "finding": "반려 결과 누락", "status": "resolved",
+                 "resolution": "반려 경로 추가", "fixed_by": "writer", "corrections": ["반려 경로", "반려 사유 표시"]}
+        result, html = self.publish(case_review={"checks": [fixed], "recheck_mode": "fresh-context"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("반려 경로 추가", html)
+        for data, error in (
+            ({"checks": [fixed]}, "need recheck_mode"),
+            ({"checks": [{k: v for k, v in fixed.items() if k != "fixed_by"}], "recheck_mode": "same-context"},
+             "fixed_by: expected writer, reviewer, copyeditor, coordinator"),
+            ({"checks": [dict(fixed, corrections="한 줄")], "recheck_mode": "same-context"},
+             "corrections: expected a list"),
+            ({"checks": [dict(fixed, status="covered")], "recheck_mode": "same-context"},
+             "belong to a resolved finding"),
+            ({"checks": [dict(fixed, status="covered", resolution=None, fixed_by=None)]}, "belong to a resolved"),
+            ({"checks": [{"id": "outcome", "finding": "확인", "status": "covered"}], "recheck_mode": "fresh-context"},
+             "no finding is resolved"),
+        ):
+            with self.subTest(error=error):
+                result, html = self.publish(case_review=data)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+                self.assertEqual(html, "")
 
     def test_review_of_an_earlier_draft_cannot_publish_changed_model(self):
         result, html = self.publish(review_status="covered", stale=True)
@@ -329,6 +353,66 @@ class WorkflowReportTest(unittest.TestCase):
         path["stages"][1] = ["absent"]
         with self.assertRaisesRegex(ValueError, r"paths\[0\]\.stages\[1\]: unknown component 'absent'"):
             validate(self.model)
+
+    def test_feature_table_shortens_long_constraint_lists_for_people(self):
+        spec = (ROOT / "references/format.md").read_text(encoding="utf-8")
+        model = json.loads(re.search(r"^    \{\n(.*?)^    \}", spec, re.S | re.M)[0])
+        flow = model["flows"][0]
+        flow["constraints"] = [f"조건 {n}" for n in range(1, 4)]
+        table = render(model).split('id="features-title"')[1].split("</table>")[0]
+        self.assertIn("조건 3", table)
+        self.assertNotIn("더 보기", table)
+        flow["constraints"].append("조건 4")
+        page = render(model)
+        table = page.split('id="features-title"')[1].split("</table>")[0]
+        self.assertNotIn("조건 3", table)
+        self.assertIn(f'href="#flow.{flow["id"]}">조건 2개 더 보기', table)
+        self.assertIn("조건 4", page.split('<details class="report-appendix">')[1])
+
+    def test_audit_records_carry_adoption_notes(self):
+        self.audit["records"][0]["adoption"] = ["언어: 해당 없음"]
+        check_audit(self.inventory, self.audit, require_mode=True)
+        self.audit["records"][0]["adoption"] = "언어: 해당 없음"
+        with self.assertRaisesRegex(ValueError, "adoption: expected a list"):
+            check_audit(self.inventory, self.audit, require_mode=True)
+
+    def test_path_transfer_must_match_the_connection_drawn_for_it(self):
+        spec = (ROOT / "references/format.md").read_text(encoding="utf-8")
+        model = json.loads(re.search(r"^    \{\n(.*?)^    \}", spec, re.S | re.M)[0])
+        validate(model)
+        path = model["architecture"]["paths"][0]
+        path["transfers"][0] = "그려지지 않을 라벨"
+        with self.assertRaisesRegex(ValueError, r"paths\[0\]\.transfers\[0\].*differs from the drawn connection"):
+            validate(model)
+
+    def test_public_text_rejects_script_names_but_keeps_library_names(self):
+        self.model["scenarios"][0]["title"] = "Node.js와 Vue.js로 만든 화면"
+        check_public_text(self.model)
+        for name in ("server.js", "router.ts", "App.vue", "index.mjs", "worker.rb", "Main.kt"):
+            self.model["scenarios"][0]["title"] = f"{name}가 처리"
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "implementation filename"):
+                check_public_text(self.model)
+
+    def test_reconcile_command_checks_draft_against_trace_before_review(self):
+        self.grouped_overview()
+        with TemporaryDirectory() as directory:
+            paths = [Path(directory) / name for name in ("inventory.json", "audit.json", "model.json")]
+
+            def run():
+                for path, value in zip(paths, (self.inventory, self.audit, self.model)):
+                    path.write_text(json.dumps(value), encoding="utf-8")
+                return subprocess.run(
+                    [sys.executable, "-X", "utf8", "-B", str(ROOT / "scripts" / "trace.py"), "reconcile", *map(str, paths)],
+                    capture_output=True, text=True, encoding="utf-8")
+
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Ready for source review", result.stdout)
+            self.assertEqual(sorted(p.name for p in Path(directory).iterdir()), sorted(p.name for p in paths))
+            self.audit["checks"][1].pop("report")
+            self.assertIn("map every check to a case result", run().stderr)
+            self.audit["records"][0]["flows"] = ["renamed"]
+            self.assertIn("are not model flow IDs", run().stderr)
 
     def test_grouped_publication_rejects_unaccounted_and_mislabeled_results(self):
         self.grouped_overview()
