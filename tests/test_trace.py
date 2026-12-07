@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from render import render, validate
-from trace import (check_audit, check_model, check_public_text, check_result_coverage, check_review, guide_headings,
-                   inventory, read, reconcile, visible_text)
+from trace import (case_slice, check_audit, check_model, check_public_text, check_result_coverage, check_review,
+                   guide_headings, inventory, progress, read, reconcile, visible_text)
 
 TRACE = ROOT / "scripts" / "trace.py"
 
@@ -488,10 +488,35 @@ class ReportTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "audit.json: Duplicate field: a"):
                 read(path)
 
+    def test_status_lists_remaining_work_in_a_partial_audit(self):
+        partial = {"discovered": [{"id": "sync", "action": "동기화", "mode": "scheduled"}],
+                   "checks": [{"id": "record", "result": "검토 결과 저장", "starts": ["review"]}],
+                   "records": [{"id": "review", "state": "traced", "flows": ["review"], "finding": "저장"}]}
+        lines = progress(self.inventory, partial)
+        self.assertEqual(lines[0], "inventory: 1 starts; guide rows 1 (start 0, option_of 1, reason 0)")
+        self.assertIn("audit: 1/2 starts have records (1 discovered); 1 checks; 0 documentation rows", lines)
+        self.assertIn("next: trace and write records for sync", lines)
+        self.assertIn("next: add report to checks record (step 4)", lines)
+        self.assertEqual(progress(self.inventory, self.audit)[-1], "next: run the audit check")
+        self.assertEqual(len(progress({"starts": []})), 1)
+
+    def test_show_prints_one_case_with_what_it_relies_on(self):
+        self.add_return_case()
+        piece = case_slice(self.model, "read-decision", self.audit)
+        self.assertEqual(piece["case"]["id"], "read-decision")
+        self.assertEqual([flow["id"] for flow in piece["flows"]], ["review"])
+        self.assertEqual([row["id"] for row in piece["checks"]], ["notice"])
+        self.assertEqual([row["id"] for row in piece["records"]], ["review"])
+        self.assertNotIn("primary_path", piece)
+        self.assertEqual(case_slice(self.model, "book-checkout")["primary_path"]["id"], "write")
+        with self.assertRaisesRegex(ValueError, "No case 'nope'; cases: book-checkout, read-decision"):
+            case_slice(self.model, "nope")
+
     def test_text_command_prints_visible_report_in_reading_order(self):
         text = visible_text(render(self.model))
         lines = text.splitlines()
         self.assertEqual(lines[0], self.model["project"])
+        self.assertNotEqual(lines[1], self.model["project"])
         self.assertLess(lines.index("주요 활용 사례"), lines.index("시스템 구성"))
         self.assertLess(lines.index("시스템 구성"), lines.index("기능 목록"))
         self.assertIn("loan review --pending", lines)

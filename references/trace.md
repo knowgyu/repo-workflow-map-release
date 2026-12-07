@@ -35,7 +35,7 @@ For each user-facing start, record each item as found, not applicable or unverif
 
 Write UTF-8 JSON. Use distinct lowercase ASCII IDs. Work in your temporary directory and use the absolute skill script path when running commands from there.
 
-Maintain the audit incrementally. A finding is a short account of an observed result and the condition that changes it. For an unresolved start, write where the trace stopped and why. An unresolved start may have an empty flows list when no public flow could be established.
+Maintain the audit incrementally: save each record as soon as its start is traced, so a replacement can continue from the file. `python scripts/trace.py status inventory.json audit.json` lists what is still missing without failing on a partial file. A finding is a short account of an observed result and the condition that changes it. For an unresolved start, write where the trace stopped and why. An unresolved start may have an empty flows list when no public flow could be established.
 
     {
       "discovered":[{"id":"export","action":"보류 주문 내려받기","mode":"manual"}],

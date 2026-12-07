@@ -16,6 +16,8 @@ Open each procedure when its step starts. Resolve script paths from this skill's
 | Reviewer | 6 | source first, then `model.json`, `audit.json` | `review-pass1.md`, `review.json` | the writer's two checks after each correction |
 | Coordinator | 7–8 | all | `OUTPUT.html` | `trace.py publish ... --review review.json` |
 
+In a large repository, read slices instead of whole files: `trace.py status inventory.json audit.json` lists the explorer's remaining work, and `trace.py show model.json --case ID --audit audit.json` prints one case with what it relies on.
+
 1. **Set the scope.** Read [scope selection](references/scope.md). Continue when the local Git roots and a private working directory are ready.
 2. **List the starts.** Follow [entry-point discovery](references/inventory.md) from the project's own introduction to its runnable surfaces. Validate `inventory.json` before tracing.
 3. **Trace the results.** Read [source tracing](references/trace.md). Continue after the forward and reverse traces pass the `audit.json` check.

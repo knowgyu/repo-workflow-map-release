@@ -449,7 +449,7 @@ class VisibleText(HTMLParser):
         if tag == "details" and ("class", "report-appendix") in attrs:
             self.flush()
             self.done = True
-        elif tag in ("script", "style"):
+        elif tag in ("script", "style", "title"):
             self.skip += 1
         elif tag in self.BLOCKS:
             self.flush()
@@ -459,7 +459,7 @@ class VisibleText(HTMLParser):
             self.current.append(" ")
 
     def handle_endtag(self, tag):
-        if tag in ("script", "style") and self.skip:
+        if tag in ("script", "style", "title") and self.skip:
             self.skip -= 1
         elif not self.done and tag in self.BLOCKS:
             self.flush()
@@ -474,6 +474,73 @@ def visible_text(html):
     parser.feed(html)
     parser.flush()
     return "\n".join(parser.lines)
+
+
+# --- Progress and slices for small contexts ----------------------------------------------------
+
+def _ids(data, key):
+    values = data.get(key, []) if isinstance(data, dict) else []
+    return [row["id"] for row in values if isinstance(row, dict) and isinstance(row.get("id"), str)]
+
+
+def progress(first, audit=None):
+    """Summarize unfinished work without failing on a partial file."""
+    lines = []
+    starts = _ids(first, "starts")
+    guide = [row for row in first.get("guide", []) if isinstance(row, dict)]
+    kinds = {kind: sum(kind in row for row in guide) for kind in ("start", "option_of", "reason")}
+    lines.append(f"inventory: {len(starts)} starts; guide rows {len(guide)} "
+                 f"(start {kinds['start']}, option_of {kinds['option_of']}, reason {kinds['reason']})")
+    if audit is None:
+        return lines
+    discovered = _ids(audit, "discovered")
+    every = starts + discovered
+    records = {row["id"]: row for row in audit.get("records", []) if isinstance(row, dict) and "id" in row}
+    checks = [row for row in audit.get("checks", []) if isinstance(row, dict)]
+    checked = {start for row in checks for start in row.get("starts", []) if isinstance(start, str)}
+    lines.append(f"audit: {len(records)}/{len(every)} starts have records ({len(discovered)} discovered); "
+                 f"{len(checks)} checks; {len(audit.get('documentation', []))} documentation rows")
+    todo = [start for start in every if start not in records]
+    if todo:
+        lines.append(f"next: trace and write records for {', '.join(todo)}")
+    unchecked = [start for start in every if start in records and records[start].get("state") != "unresolved"
+                 and start not in checked]
+    if unchecked:
+        lines.append(f"next: add result-side checks for {', '.join(unchecked)}")
+    unmapped = [row.get("id", "?") for row in checks if "report" not in row]
+    if unmapped:
+        lines.append(f"next: add report to checks {', '.join(unmapped)} (step 4)")
+    if not (todo or unchecked or unmapped):
+        lines.append("next: run the audit check")
+    return lines
+
+
+def case_slice(model, case_id, audit=None):
+    """Return one case with the flows, components and audit rows it relies on."""
+    cases = {case.get("id"): case for case in model.get("scenarios", [])}
+    if case_id not in cases:
+        raise ValueError(f"No case {case_id!r}; cases: {', '.join(map(str, cases))}")
+    case = cases[case_id]
+    refs = [*case.get("routes", []), case.get("alternative_result"), *case.get("preparation", {}).get("routes", [])]
+    flow_ids = list(dict.fromkeys(ref.split(".")[0] for ref in refs if isinstance(ref, str)))
+    result = {
+        "case": case,
+        "group": next((group.get("id") for group in model.get("use_case_groups", [])
+                       if case_id in group.get("cases", [])), None),
+        "flows": [flow for flow in model.get("flows", []) if flow.get("id") in flow_ids],
+    }
+    arch = model.get("architecture", {})
+    if arch.get("primary", {}).get("case") == case_id:
+        result["primary_path"] = next((path for path in arch.get("paths", [])
+                                       if path.get("id") == arch["primary"].get("path")), None)
+    if audit is not None:
+        checks = [row for row in audit.get("checks", []) if isinstance(row, dict)
+                  and isinstance(row.get("report"), dict) and row["report"].get("case") == case_id]
+        starts = {start for row in checks for start in row.get("starts", [])}
+        result["checks"] = checks
+        result["records"] = [row for row in audit.get("records", []) if row.get("id") in starts
+                             or set(row.get("flows", [])) & set(flow_ids)]
+    return result
 
 
 def main():
@@ -495,11 +562,28 @@ def main():
     finish.add_argument("--review", type=Path, required=True, help="the reviewer's review.json")
     text = sub.add_parser("text", help="print the visible report text in reading order, without the appendix")
     text.add_argument("html", type=Path)
+    status = sub.add_parser("status", help="summarize what is still missing in a partial inventory and audit")
+    status.add_argument("inventory", type=Path)
+    status.add_argument("audit", type=Path, nargs="?")
+    show = sub.add_parser("show", help="print one case with its flows and audit rows")
+    show.add_argument("model", type=Path)
+    show.add_argument("--case", required=True)
+    show.add_argument("--audit", type=Path)
     for command in (draft, joined, finish):
         # Accepted for older instructions; the reader checks always apply.
         command.add_argument("--require-reader", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
+        if args.command in ("status", "show"):
+            sys.stdout.reconfigure(encoding="utf-8")
+        if args.command == "status":
+            audit = read(args.audit) if args.audit and args.audit.exists() else None
+            print(chr(10).join(progress(read(args.inventory), audit)))
+            return
+        if args.command == "show":
+            audit = read(args.audit) if args.audit else None
+            print(json.dumps(case_slice(read(args.model), args.case, audit), ensure_ascii=False, indent=1))
+            return
         if args.command == "text":
             sys.stdout.reconfigure(encoding="utf-8")
             print(visible_text(args.html.read_text(encoding="utf-8")))
