@@ -16,12 +16,15 @@ SOURCE_LOCATION = re.compile(
 )
 # Library names such as Node.js or Vue.js are product names, not repository files.
 PRODUCT_NAME = re.compile(r"[A-Z][A-Za-z0-9]*\.js")
+# Conventional files a user runs or edits by name, not implementation paths.
+USER_FILES = {"setup.py", "manage.py", "conftest.py", "noxfile.py"}
 REVIEW_MODES = ("fresh-context", "same-context")
 REVIEW_FIXERS = ("writer", "reviewer", "copyeditor", "coordinator")
 
 
 def mentions_source_location(text):
-    return any(not PRODUCT_NAME.fullmatch(match[0]) for match in SOURCE_LOCATION.finditer(text))
+    return any(not PRODUCT_NAME.fullmatch(match[0]) and match[0].lower() not in USER_FILES
+               for match in SOURCE_LOCATION.finditer(text))
 
 
 def check_public_text(value):
@@ -116,11 +119,93 @@ def check_review(review, model_bytes, model, *, require_cases=False, require_ove
         raise ValueError("recheck_mode records how resolved findings were checked; no finding is resolved")
 
 
-def inventory(data, require_mode=False):
-    fields(data, ("starts",), "inventory")
+VERDICTS = ("confirmed", "contradicted", "unverified")
+
+
+def inventory(data, require_mode=False, require_guide=False, base=None):
+    fields(data, ("starts", "guide") if require_guide else ("starts",), "inventory",
+           ("guide_files",) if require_guide else ("guide", "guide_files"))
     for row, loc in members(data, "starts", "inventory"):
         check_start(row, loc, require_mode)
-    return {row["id"]: row.get("mode") for row in data["starts"]}
+    starts = {row["id"]: row.get("mode") for row in data["starts"]}
+    if "guide" in data:
+        check_guide(data, starts, base if require_guide else None)
+    return starts
+
+
+def rows(obj, key, at, allow_empty=False):
+    values = obj[key]
+    if not isinstance(values, list) or (not values and not allow_empty):
+        raise ValueError(f"{at}.{key}: expected a list" + ("" if allow_empty else " with entries"))
+    for index, value in enumerate(values):
+        if not isinstance(value, dict):
+            raise ValueError(f"{at}.{key}[{index}]: expected an object")
+        yield value, f"{at}.{key}[{index}]"
+
+
+def heading_key(text):
+    return " ".join(re.sub(r"[`*_]", "", text).strip().strip("#").split()).casefold()
+
+
+def guide_headings(path):
+    """Section headings below the title of a Markdown or reStructuredText guide."""
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    found, fence = [], None
+    if path.suffix.lower() == ".rst":
+        marks = []
+        for line, under in zip(lines, lines[1:]):
+            mark = under[:1]
+            if line.strip() and mark in "=-~^\"'" and mark and set(under.strip()) == {mark} and len(under.strip()) >= len(line.strip()):
+                marks.append((mark, line.strip()))
+        title = marks[0][0] if marks else None
+        return [text for mark, text in marks[1:] if mark != title or text != marks[0][1]]
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith(("```", "~~~")):
+            fence = None if fence and stripped.startswith(fence) else (fence or stripped[:3])
+            continue
+        match = None if fence else re.match(r"(#{2,3})\s+(.+?)\s*#*\s*$", line)
+        if match:
+            found.append(match[2])
+    return found
+
+
+def check_guide(data, starts, base=None):
+    headings = set()
+    for row, loc in rows(data, "guide", "inventory"):
+        if len({"start", "reason"} & set(row)) != 1:
+            raise ValueError(f"{loc}: give the documented use and either the start that runs it or a reason")
+        fields(row, ("use",), loc, ("start", "reason", "heading"))
+        strings(row, ("use",) + tuple(key for key in ("start", "reason", "heading") if key in row), loc)
+        if "start" in row and row["start"] not in starts:
+            raise ValueError(f"{loc}.start: {row['start']!r} is not an inventory start. Add a start for this use "
+                             "or give a reason")
+        if "heading" in row:
+            headings.add(heading_key(row["heading"]))
+    if base is None:
+        return
+    files = data.get("guide_files", [])
+    if not isinstance(files, list) or not all(isinstance(name, str) and name.strip() for name in files):
+        raise ValueError("inventory.guide_files: expected a list of guide file paths")
+    for name in files:
+        path = Path(name) if Path(name).is_absolute() else base / name
+        if not path.is_file():
+            raise ValueError(f"inventory.guide_files: {name} not found")
+        missing = [text for text in guide_headings(path) if heading_key(text) not in headings]
+        if missing:
+            raise ValueError(f"{path.name} sections without a guide row: {'; '.join(missing)}. Add "
+                             '{"heading": ..., "use": ..., "start" or "reason"} for each')
+
+
+def check_documentation(audit):
+    for row, loc in rows(audit, "documentation", "audit", allow_empty=True):
+        if "finding" not in row:
+            raise ValueError(f"{loc}.finding: say in plain words what the source does, including any limit the claim "
+                             "leaves out; for unverified, why it could not be checked")
+        fields(row, ("claim", "verdict", "finding"), loc)
+        strings(row, ("claim", "verdict", "finding"), loc)
+        if row["verdict"] not in VERDICTS:
+            raise ValueError(f"{loc}.verdict: expected {', '.join(VERDICTS)}")
 
 
 def check_start(row, loc, require_mode):
@@ -133,9 +218,13 @@ def check_start(row, loc, require_mode):
             raise ValueError(f"{loc}.mode: unknown activation mode")
 
 
-def check_audit(first, audit, require_mode, flow_ids=None):
-    starts = inventory(first, require_mode)
-    fields(audit, ("discovered", "checks", "records"), "audit")
+def check_audit(first, audit, require_mode, flow_ids=None, require_guide=False, base=None):
+    starts = inventory(first, require_mode, require_guide, base)
+    required = ("discovered", "checks", "records")
+    fields(audit, required + ("documentation",) if require_guide else required, "audit",
+           () if require_guide else ("documentation",))
+    if "documentation" in audit:
+        check_documentation(audit)
     for row, loc in members(audit, "discovered", "audit", allow_empty=True):
         check_start(row, loc, require_mode)
         if row["id"] in starts:
@@ -157,7 +246,9 @@ def check_audit(first, audit, require_mode, flow_ids=None):
     modes = {}
     handled = set()
     for row, loc in members(audit, "records", "audit"):
-        fields(row, ("id", "state", "flows", "finding"), loc, ("adoption",))
+        fields(row, ("id", "state", "flows", "finding"), loc, ("adoption", "case_reason"))
+        if "case_reason" in row:
+            strings(row, ("case_reason",), loc)
         strings(row, ("finding", "state"), loc)
         notes = row.get("adoption", [])
         if not isinstance(notes, list) or not all(isinstance(note, str) and note.strip() for note in notes):
@@ -186,11 +277,12 @@ def check_audit(first, audit, require_mode, flow_ids=None):
     return start_ids, mapped, modes
 
 
-def check_result_coverage(audit, model):
+def check_result_coverage(audit, model, documented=()):
     expected = {(case["id"], route) for case in model["scenarios"]
                 for route in (case["routes"][-1], case.get("alternative_result")) if route}
     starts = {row["id"]: row["flows"] for row in audit["records"] if row["state"] != "unresolved"}
-    covered = set()
+    covered = {}
+    in_case = set()
     for row, at in members(audit, "checks", "audit"):
         report = row.get("report")
         loc = f"{at}.report"
@@ -207,10 +299,20 @@ def check_result_coverage(audit, model):
         if pair not in expected or not any(flow in starts.get(start, []) for start in row["starts"]):
             raise ValueError(f"{loc}: reference a case result traced from this check's starts (the case's last "
                              "route or alternative_result); use a reason for an earlier step")
-        covered.add(pair)
-    if covered != expected:
-        missing = [f"{case} ({route})" for case, route in sorted(expected - covered)]
+        if pair in covered:
+            raise ValueError(f"Checks {covered[pair]} and {row['id']} both report {pair[0]} ({pair[1]}). If they are "
+                             "the same result, merge them into one check listing both starts; otherwise give the "
+                             "second its own case or the case's alternative_result")
+        covered[pair] = row["id"]
+        in_case.update(row["starts"])
+    if set(covered) != expected:
+        missing = [f"{case} ({route})" for case, route in sorted(expected - set(covered))]
         raise ValueError(f"Use cases without a result-side check: {', '.join(missing)}")
+    reasons = {row["id"] for row in audit["records"] if row.get("case_reason")}
+    hidden = sorted(set(documented) - in_case - reasons)
+    if hidden:
+        raise ValueError(f"Documented starts without a case: {', '.join(hidden)}. Show each in a case result, or add "
+                         "case_reason to its audit record saying why the reader does not need it as a case")
 
 
 TABLE_RESULT_LIMIT = 60
@@ -268,7 +370,8 @@ def reconcile(first, audit, model, *, require_adoption=False, require_overview=F
                 expected = ", ".join(sorted(modes[flow["id"]]))
                 raise ValueError(f"Flow {flow['id']}: activation must match its traced starts ({expected})")
     if "use_case_groups" in model:
-        check_result_coverage(audit, model)
+        documented = [row["start"] for row in first.get("guide", []) if isinstance(row, dict) and "start" in row]
+        check_result_coverage(audit, model, documented)
     print(f"{len(start_ids)} starts, {len(audit['checks'])} reverse checks, {len(mapped)} flows, "
           f"{sum(row['state'] == 'unresolved' for row in audit['records'])} unresolved")
 
@@ -307,10 +410,11 @@ def main():
             return
         starts = read(args.inventory)
         if args.command == "inventory":
-            print(f"{len(inventory(starts))} starts ready to trace")
+            print(f"{len(inventory(starts, require_guide=True, base=args.inventory.resolve().parent))} starts ready to trace")
             return
         if args.command == "audit":
-            start_ids, _, _ = check_audit(starts, read(args.audit), require_mode=True)
+            start_ids, _, _ = check_audit(starts, read(args.audit), require_mode=True, require_guide=True,
+                                          base=args.inventory.resolve().parent)
             print(f"{len(start_ids)} starts accounted for")
             return
         if args.command == "reconcile":

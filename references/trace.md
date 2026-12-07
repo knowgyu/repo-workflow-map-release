@@ -1,6 +1,6 @@
 # Source tracing
 
-Work one question at a time. Search for the registered action, result field or event name. Open the matching definition and its relevant caller or consumer. Expand to configuration, another module or another repository when the active implementation, handoff or outcome is unclear. Once the caller, result and material conditions are established, record them and move to the next start. Check README examples against these findings. For each requirement or default the README states, such as a required program or the default output, record whether the source confirms or contradicts it.
+Work one question at a time. Search for the registered action, result field or event name. Open the matching definition and its relevant caller or consumer. Expand to configuration, another module or another repository when the active implementation, handoff or outcome is unclear. Once the caller, result and material conditions are established, record them and move to the next start. Check README examples against these findings. For each requirement, default or behavior the guide states, such as a required program, the default output or what a command leaves untouched, add a `documentation` row: `confirmed`, `contradicted` or `unverified`, with a `finding` saying in plain words what the source does. Mark a claim confirmed only when the source matches it with no extra condition; a claim that holds only on some versions, platforms or settings is contradicted, and the finding names that condition. For unverified, say why it could not be checked. A contradicted claim becomes a flow constraint the reader sees.
 
 1. **Trace each start.** Follow the caller to the last observable result. Read a script, handler or job through its last file, network or exit operation, including what it does after a failure. When one operation returns an identifier, selection or file for the next, verify that the receiver accepts the value produced by that caller. Record a reachable rejection or an unverified handoff if the chain breaks. Across repositories, check the outgoing operation and data against the receiving path. If inspection stops at an outbound handoff, record the transfer and where the trace stopped. Check effective configuration defaults and inputs that change the outcome, destination or next actor. For classification, trace the decision through later policy checks to its final effect. Name the input attribute and value that trigger human review. For verification, record the values and pass condition. Write each finding in `audit.json`, and put the [adoption checklist](#adoption-checklist) for a user-facing start in the record's `adoption` list. Use `merged` for a shared reported flow or `unresolved` where tracing stops.
 2. **Trace results back to starts.** For each runnable surface, look for displayed or returned results, previews, exports, messages and persistent changes. Inspect independently runnable utilities and implementations chosen by configuration. Link each consequential result to its start IDs in `checks` and add newly found callers to `discovered`. Read the source again if the paths disagree.
@@ -32,6 +32,10 @@ Maintain the audit incrementally. A finding is a short account of an observed re
 
     {
       "discovered":[{"id":"export","action":"보류 주문 내려받기","mode":"manual"}],
+      "documentation":[
+        {"claim":"주문은 결제 후 바로 확정된다","verdict":"contradicted","finding":"수동 승인 설정이면 결제 후에도 보류 목록에 남는다."},
+        {"claim":"기본 통화는 원화","verdict":"confirmed","finding":"통화 설정이 없으면 원화로 표시한다."}
+      ],
       "checks":[
         {"id":"save","result":"주문 장부에 승인된 건 저장","starts":["submit","repeat"]},
         {"id":"download","result":"보류 주문 파일 생성","starts":["export"]}
@@ -56,5 +60,6 @@ After [case selection](cases.md), add `report: {"case":"case-id","route":"flow.r
 - **Activation comes from the starts.** A flow's `activation` must equal the set of modes of the starts whose records list it, discovered starts included. A start that only detects a missed event, such as a scheduled check for an absent signal, adds its mode to that flow.
 - **Every check is mapped.** Once the model has `use_case_groups`, each check needs `report`.
 - **Each visible result has one check.** Each case's last route and its `alternative_result` need a check whose `report` names that exact case and route. The route's flow must be listed by a record of one of that check's starts. A `report` with a case names only one of those two results; a check for an earlier step of a case uses `reason`.
+- **Documented tasks are visible.** Each start named in an inventory `guide` row appears in the starts of a check that reports a case, unless its record has `case_reason`. No two checks report the same case and route.
 
 The explorer proposes flow IDs while tracing. The case and route names in `report` are working names until the writer confirms them. The writer may rename either, editing `audit.json` in the same change, and then runs `reconcile` again.

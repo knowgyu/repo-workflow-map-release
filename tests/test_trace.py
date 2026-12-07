@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from render import render, validate
-from trace import check_audit, check_model, check_public_text, check_review, reconcile
+from trace import check_audit, check_model, inventory, check_public_text, check_result_coverage, check_review, reconcile
 
 
 class WorkflowReportTest(unittest.TestCase):
@@ -379,6 +379,58 @@ class WorkflowReportTest(unittest.TestCase):
         self.assertIn("입력·조건", table)
         self.assertIn(f'href="#flow.{flow["id"]}">조건 2개 더 보기', table)
 
+    def test_inventory_maps_documented_uses_and_audit_checks_claims(self):
+        first = copy.deepcopy(self.inventory)
+        start = first["starts"][0]["id"]
+        with self.assertRaisesRegex(ValueError, r"missing \['guide'\]"):
+            inventory(first, require_guide=True)
+        first["guide"] = [{"use": "대출", "start": start}, {"use": "예약", "reason": "로드맵 항목"}]
+        inventory(first, require_guide=True)
+        first["guide"][1] = {"use": "예약", "start": "absent"}
+        with self.assertRaisesRegex(ValueError, r"guide\[1\]\.start: 'absent' is not an inventory start"):
+            inventory(first, require_guide=True)
+        first["guide"][1] = {"use": "예약", "start": start, "reason": "중복"}
+        with self.assertRaisesRegex(ValueError, "either the start that runs it or a reason"):
+            inventory(first, require_guide=True)
+        first["guide"][1] = {"use": "예약", "reason": "로드맵 항목"}
+
+        audit = copy.deepcopy(self.audit)
+        with self.assertRaisesRegex(ValueError, r"missing \['documentation'\]"):
+            check_audit(first, audit, require_mode=True, require_guide=True)
+        audit["documentation"] = [{"claim": "반납 기한은 14일", "verdict": "contradicted"}]
+        with self.assertRaisesRegex(ValueError, r"documentation\[0\]\.finding: say in plain words"):
+            check_audit(first, audit, require_mode=True, require_guide=True)
+        audit["documentation"][0]["finding"] = "설정이 없으면 7일이다."
+        check_audit(first, audit, require_mode=True, require_guide=True)
+        audit["documentation"][0]["verdict"] = "maybe"
+        with self.assertRaisesRegex(ValueError, "expected confirmed, contradicted, unverified"):
+            check_audit(first, audit, require_mode=True, require_guide=True)
+        del first["guide"], audit["documentation"]
+        check_audit(first, audit, require_mode=True)
+
+    def test_inventory_requires_a_guide_row_for_every_readme_section(self):
+        first = copy.deepcopy(self.inventory)
+        start = first["starts"][0]["id"]
+        with TemporaryDirectory() as directory:
+            base = Path(directory)
+            readme = ["# 도서관", "", "## Borrowing", "본문", "```sh", "## not a heading", "```",
+                      "### Using `holds`", "#### Deep detail"]
+            (base / "README.md").write_text("\n".join(readme), encoding="utf-8")
+            first["guide_files"] = ["README.md"]
+            first["guide"] = [{"heading": "Borrowing", "use": "대출", "start": start}]
+            with self.assertRaisesRegex(ValueError, r"README.md sections without a guide row: Using `holds`\."):
+                inventory(first, require_guide=True, base=base)
+            first["guide"].append({"heading": "using holds", "use": "예약", "reason": "로드맵 항목"})
+            inventory(first, require_guide=True, base=base)
+            guide = ["Library", "=======", "", "Loans", "-----", "", "Holds", "-----"]
+            (base / "guide.rst").write_text("\n".join(guide), encoding="utf-8")
+            first["guide_files"].append("guide.rst")
+            with self.assertRaisesRegex(ValueError, "guide.rst sections without a guide row: Loans; Holds"):
+                inventory(first, require_guide=True, base=base)
+            first["guide_files"] = ["missing.md"]
+            with self.assertRaisesRegex(ValueError, "missing.md not found"):
+                inventory(first, require_guide=True, base=base)
+
     def test_audit_records_carry_adoption_notes(self):
         self.audit["records"][0]["adoption"] = ["언어: 해당 없음"]
         check_audit(self.inventory, self.audit, require_mode=True)
@@ -397,6 +449,8 @@ class WorkflowReportTest(unittest.TestCase):
 
     def test_public_text_rejects_script_names_but_keeps_library_names(self):
         self.model["scenarios"][0]["title"] = "Node.js와 Vue.js로 만든 화면"
+        check_public_text(self.model)
+        self.model["scenarios"][0]["title"] = "setup.py나 manage.py로 실행"
         check_public_text(self.model)
         for name in ("server.js", "router.ts", "App.vue", "index.mjs", "worker.rb", "Main.kt"):
             self.model["scenarios"][0]["title"] = f"{name}가 처리"
@@ -438,6 +492,21 @@ class WorkflowReportTest(unittest.TestCase):
         check["report"] = {**correct, "route": "review.approved"}
         with self.assertRaisesRegex(ValueError, "reference a case result traced"):
             reconcile(self.inventory, self.audit, self.model, require_overview=True)
+
+    def test_case_results_are_unique_and_documented_starts_stay_visible(self):
+        self.grouped_overview()
+        self.audit["checks"].append(dict(self.audit["checks"][1], id="again"))
+        with self.assertRaisesRegex(ValueError, "Checks notice and again both report read-decision"):
+            check_result_coverage(self.audit, self.model)
+        self.audit["checks"].pop()
+
+        self.audit["records"].append({"id": "batch", "state": "merged", "flows": ["review"], "finding": "같은 검토"})
+        self.audit["checks"].append({"id": "bulk", "result": "일괄 검토", "starts": ["batch"],
+                                     "report": {"reason": "같은 결과"}})
+        with self.assertRaisesRegex(ValueError, "Documented starts without a case: batch"):
+            check_result_coverage(self.audit, self.model, ["review", "batch"])
+        self.audit["records"][-1]["case_reason"] = "검토와 같은 화면에서 끝난다."
+        check_result_coverage(self.audit, self.model, ["review", "batch"])
 
     def test_grouped_review_requires_discovery_and_architecture_findings(self):
         self.grouped_overview()
